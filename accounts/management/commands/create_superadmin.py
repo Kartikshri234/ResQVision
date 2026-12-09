@@ -28,8 +28,18 @@ class Command(BaseCommand):
         parser.add_argument("--username")
         parser.add_argument("--email")
         parser.add_argument("--password")
+        parser.add_argument("--if-missing", action="store_true",
+                            help="Non-interactive mode for deploys: skip if a superuser already exists or env vars are unset.")
 
     def handle(self, *args, **opts):
+        if opts["if_missing"]:
+            if User.objects.filter(is_superuser=True).exists():
+                self.stdout.write("Super admin already exists; skipping.")
+                return
+            if not (opts["username"] or os.environ.get("SUPERADMIN_USERNAME")) or not (
+                    opts["password"] or os.environ.get("SUPERADMIN_PASSWORD")):
+                self.stdout.write("SUPERADMIN_USERNAME/PASSWORD not set; skipping super admin creation.")
+                return
         username = opts["username"] or os.environ.get("SUPERADMIN_USERNAME") or input("Super admin username: ").strip()
         email = opts["email"] or os.environ.get("SUPERADMIN_EMAIL") or ""
         password = opts["password"] or os.environ.get("SUPERADMIN_PASSWORD")

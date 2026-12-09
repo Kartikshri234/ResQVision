@@ -63,3 +63,27 @@ class AuthenticationFlowTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.client.post("/api/auth/forgot-password/", {"identifier": "user@example.com"}, format="json")
         self.assertFalse(OTP.objects.exists())
+
+    def test_create_superadmin_if_missing_is_idempotent(self):
+        import io
+        import os
+        from django.core.management import call_command
+
+        prev_u, prev_p = os.environ.get("SUPERADMIN_USERNAME"), os.environ.get("SUPERADMIN_PASSWORD")
+        os.environ["SUPERADMIN_USERNAME"] = "boot-super"
+        os.environ["SUPERADMIN_PASSWORD"] = "BootSuperPass9!"
+        try:
+            call_command("create_superadmin", "--if-missing", stdout=io.StringIO())
+            self.assertTrue(User.objects.filter(username="boot-super", is_superuser=True).exists())
+            out = io.StringIO()
+            call_command("create_superadmin", "--if-missing", stdout=out)
+            self.assertIn("already exists", out.getvalue())
+        finally:
+            if prev_u is None:
+                os.environ.pop("SUPERADMIN_USERNAME", None)
+            else:
+                os.environ["SUPERADMIN_USERNAME"] = prev_u
+            if prev_p is None:
+                os.environ.pop("SUPERADMIN_PASSWORD", None)
+            else:
+                os.environ["SUPERADMIN_PASSWORD"] = prev_p
