@@ -70,31 +70,45 @@
     const d = SC.formData(form);
     const res = await SC.api('/auth/forgot-password/', { method: 'POST', body: { identifier: d.identifier }, auth: false });
     SC.state.resetId = d.identifier;
+    try { sessionStorage.setItem('rv_resetId', d.identifier); } catch (e) {}
     SC.toast(res.dev_otp ? `Development mode - your code is ${res.dev_otp}` : res.detail, 'success', 9000);
     SC.go('/otp');
   });
   SC.route('/otp', {
     public: true, chrome: false,
-    render: async () => authWrap(`<a data-go="/forgot" class="row small bold">${icon('back', 'sm')} Back</a><h2 class="mt16">Verify your code</h2>
-      <p class="muted small mt8">Enter the 6-digit code for <b>${esc(SC.state.resetId || 'your account')}</b>. In development it is shown on screen and printed in the server console.</p>
+    render: async () => {
+      const id = SC.state.resetId || (() => { try { return sessionStorage.getItem('rv_resetId'); } catch (e) { return ''; } })();
+      if (!id) { setTimeout(() => SC.go('/forgot'), 0); return ''; }
+      SC.state.resetId = id;
+      return authWrap(`<a data-go="/forgot" class="row small bold">${icon('back', 'sm')} Back</a><h2 class="mt16">Verify your code</h2>
+      <p class="muted small mt8">Enter the 6-digit code for <b>${esc(id)}</b>. In development it is shown on screen and printed in the server console.</p>
       <form data-form="otp" class="mt24"><label class="fld">Verification code<input class="otp-input" name="code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required autocomplete="one-time-code"></label>
-      <button class="btn" type="submit">Verify</button></form>`),
+      <button class="btn" type="submit">Verify</button></form>`);
+    },
   });
   SC.forms.otp = (form) => SC.run(form.querySelector('button[type=submit]'), async () => {
     const code = SC.formData(form).code;
     await SC.api('/auth/verify-otp/', { method: 'POST', body: { identifier: SC.state.resetId, code }, auth: false });
     SC.state.resetCode = code;
+    try { sessionStorage.setItem('rv_resetCode', code); } catch (e) {}
     SC.go('/reset');
   });
   SC.route('/reset', {
     public: true, chrome: false,
-    render: async () => authWrap(`<h2>Set a new password</h2><p class="muted small mt8">Choose a strong password of at least 8 characters.</p>
-      <form data-form="reset" class="mt24">${SC.ui.field({ label: 'New password', name: 'p1', type: 'password', required: true, autocomplete: 'new-password' })}${SC.ui.field({ label: 'Confirm password', name: 'p2', type: 'password', required: true, autocomplete: 'new-password' })}<button class="btn" type="submit">Update password</button></form>`),
+    render: async () => {
+      const id = SC.state.resetId || (() => { try { return sessionStorage.getItem('rv_resetId'); } catch (e) { return ''; } })();
+      const code = SC.state.resetCode || (() => { try { return sessionStorage.getItem('rv_resetCode'); } catch (e) { return ''; } })();
+      if (!id || !code) { setTimeout(() => SC.go('/forgot'), 0); return ''; }
+      SC.state.resetId = id; SC.state.resetCode = code;
+      return authWrap(`<h2>Set a new password</h2><p class="muted small mt8">Choose a strong password of at least 8 characters.</p>
+      <form data-form="reset" class="mt24">${SC.ui.field({ label: 'New password', name: 'p1', type: 'password', required: true, autocomplete: 'new-password' })}${SC.ui.field({ label: 'Confirm password', name: 'p2', type: 'password', required: true, autocomplete: 'new-password' })}<button class="btn" type="submit">Update password</button></form>`);
+    },
   });
   SC.forms.reset = (form) => SC.run(form.querySelector('button[type=submit]'), async () => {
     const d = SC.formData(form);
     if (d.p1 !== d.p2) throw new Error('Passwords do not match.');
     const res = await SC.api('/auth/reset-password/', { method: 'POST', body: { identifier: SC.state.resetId, code: SC.state.resetCode, new_password: d.p1 }, auth: false });
+    try { sessionStorage.removeItem('rv_resetId'); sessionStorage.removeItem('rv_resetCode'); } catch (e) {}
     SC.toast(res.detail, 'success');
     SC.go('/login');
   });

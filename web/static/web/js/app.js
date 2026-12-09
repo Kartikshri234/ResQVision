@@ -34,6 +34,8 @@
     } catch (e) { /* offline or logged out */ }
   }
 
+  SC.stopPolling = () => { clearInterval(pollTimer); pollTimer = null; titleBadge(); };
+
   SC.afterLogin = () => {
     SC.state.pollPrimed = false;
     lastNotif = SC.store.get(keyFor(), 0);

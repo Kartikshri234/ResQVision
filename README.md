@@ -152,6 +152,7 @@ credentials when it completes:
 admin / Admin@123
 police_cp / Police@123
 hosp_aiims / Hospital@123
+amb_aiims / Ambulance@123
 ```
 
 These credentials are for local demonstrations only and must be changed or

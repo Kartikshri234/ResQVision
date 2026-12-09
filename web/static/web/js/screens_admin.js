@@ -68,7 +68,7 @@
       const task = (ico, title, big, lines, btn, path) => `<div class="card task"><div class="row"><span class="tico2">${icon(ico)}</span><b>${title}</b></div><div class="big">${big}</div><div class="small muted">${lines}</div><button class="btn sm mt12" data-go="${path}">${btn}</button></div>`;
       return `<div class="hero"><div class="row between wrap"><div><div class="small muted">Administrator</div><h2>${esc(u.first_name || u.username)}</h2>
           <p class="small mt8" style="color:rgba(255,255,255,.85);max-width:640px">Manage user accounts, verify low-confidence detections, configure services, and monitor police and hospital response activity.</p></div>
-          <div class="row wrap"><button class="btn sm" style="background:#fff;color:var(--text)" data-act="simulate">${icon('zap', 'sm')} Simulate</button><button class="btn sm" style="background:rgba(255,255,255,.16)" data-go="/admin/accidents">${icon('alert', 'sm')} Accidents</button></div></div></div>
+          <div class="row wrap"><button class="btn sm" style="background:#fff;color:var(--text)" data-act="simulate">${icon('zap', 'sm')} Simulate</button><button class="btn sm" style="background:rgba(255,255,255,.16)" data-go="/admin/accidents">${icon('alert', 'sm')} Accidents</button><button class="btn sm" style="background:rgba(255,255,255,.16)" data-go="/map">${icon('map', 'sm')} Map</button></div></div></div>
         ${s.verification_pending ? `<div class="alertbar mt12" data-go="/admin/live">${icon('alert')}<div class="grow"><b>${s.verification_pending} detection${s.verification_pending > 1 ? 's' : ''} awaiting your verification</b><div class="small">Review the evidence, then confirm or dismiss.</div></div>${icon('chevron')}</div>` : ''}
         ${SC.ui.section('Administrator tasks')}
         <div class="grid4">
@@ -144,7 +144,7 @@
       const shown = q ? items.filter((i) => JSON.stringify(i).toLowerCase().includes(q)) : items;
       return `${SC.ui.tabs(SERVICE_TABS, cfg.path)}
         <div class="toolbar">
-          <div class="searchbox">${icon('search')}<input id="crud-q" placeholder="Filter ${esc(cfg.title.toLowerCase())}..." value="${esc(SC.state.crudQ[cfg.path] || '')}"></div>
+          <div class="searchbox">${icon('search')}<input id="crud-q" placeholder="Filter ${esc(cfg.searchHint || cfg.title.toLowerCase())}..." value="${esc(SC.state.crudQ[cfg.path] || '')}"></div>
           <button class="btn sm" data-act="crud-add">${icon('plus', 'sm')} Add ${esc(cfg.noun)}</button>
         </div>
         <div class="list">${shown.length ? shown.map((i) => cfg.card(i, deps)).join('') : SC.ui.empty(q ? 'No matches' : 'Nothing here yet', q ? 'Try a different search term.' : 'Click "Add ' + cfg.noun + '" to create one.', cfg.icon)}</div>
@@ -211,7 +211,7 @@
     card: (c) => `<div class="card"><div class="row between"><b>${icon('camera', 'sm')} ${esc(c.camera_id)}</b><div class="row" style="gap:6px">${camOnlineBadge(c)}${activeBadge(c)}</div></div><div class="small mt8">${esc(c.name)}</div><div class="small muted">${esc(c.road_name || '')} &middot; ${c.latitude.toFixed(4)}, ${c.longitude.toFixed(4)}</div>${editBtns(c)}</div>`,
   });
   crud({
-    path: '/admin/users', endpoint: '/users/', title: 'Users', noun: 'user', icon: 'users',
+    path: '/admin/users', endpoint: '/users/', title: 'Users', noun: 'user', icon: 'users', searchHint: 'name, username, role, or org',
     defaults: { role: 'police', is_active: true, is_approved: true },
     nullable: ['police_station', 'hospital'],
     deps: async () => { const [stations, hospitals] = await Promise.all([SC.get('/police-stations/'), SC.get('/hospitals/')]); return { stations, hospitals }; },

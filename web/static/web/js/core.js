@@ -136,7 +136,7 @@
   SC.closeModal = () => { document.getElementById('modal-root').innerHTML = ''; };
   SC.modal = (title, html, mount) => {
     const root = document.getElementById('modal-root');
-    root.innerHTML = `<div class="modal-bg" data-act="modal-bg"><div class="modal" role="dialog"><div class="row between"><h3>${esc(title)}</h3><button class="btn ghost sm" data-act="close-modal" aria-label="Close">${SC.icon('x', 'sm')}</button></div>${html}</div></div>`;
+    root.innerHTML = `<div class="modal-bg" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true"><div class="row between"><h3>${esc(title)}</h3><button class="btn ghost sm" data-act="close-modal" aria-label="Close">${SC.icon('x', 'sm')}</button></div>${html}</div></div>`;
     const m = root.querySelector('.modal');
     if (mount) mount(m);
     return m;
@@ -203,6 +203,8 @@
   SC.homeFor = (role) => ({ admin: '/admin/console', police: '/police/home', hospital: '/hospital/home' }[role || (SC.state.user && SC.state.user.role)] || '/ambulance');
   SC.setSession = (user) => { SC.state.user = user; };
   SC.logout = (silent) => {
+    if (SC.stopPolling) SC.stopPolling();
+    SC.clearTimers();
     if (!silent) SC.api('/auth/logout/', { method: 'POST', body: {} }).catch(() => {});
     SC.state.user = null; SC.state.unread = 0;
     if (!silent) SC.toast('Signed out');
@@ -389,7 +391,7 @@
   SC.actions.reload = () => SC.render();
   SC.actions['close-modal'] = () => SC.closeModal();
   SC.actions['modal-bg'] = (el, e) => { if (e.target === el) SC.closeModal(); };
-  SC.actions.logout = () => SC.logout();
+  SC.actions.logout = () => SC.confirm('Sign out', 'Are you sure you want to sign out of ResQVision?', 'Sign out', () => SC.logout(), true);
   SC.actions['toggle-pw'] = (el) => {
     const inp = el.parentElement.querySelector('input');
     if (!inp) return;

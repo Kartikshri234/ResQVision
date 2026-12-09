@@ -71,6 +71,13 @@ class Command(BaseCommand):
                 for i in range(1, 4):
                     Ambulance.objects.create(hospital=h, vehicle_number=f"DL-01-AMB-{h.id}0{i}",
                                              driver_name=f"Driver {i}", driver_phone="9000000001")
+        aiims = Hospital.objects.filter(name="AIIMS Trauma Centre").first()
+        if aiims:
+            amb_acct = user("amb_aiims", "Ambulance@123", "ambulance", "AIIMS Driver")
+            first_amb = aiims.ambulances.order_by("id").first()
+            if first_amb and not first_amb.account_id and not Ambulance.objects.filter(account=amb_acct).exists():
+                first_amb.account = amb_acct
+                first_amb.save(update_fields=["account"])
         for name, lat, lng, phone, uname in POLICE:
             acct = user(uname, "Police@123", "police", name) if uname else None
             PoliceStation.objects.get_or_create(name=name, defaults=dict(latitude=lat, longitude=lng, phone=phone,
@@ -94,4 +101,4 @@ class Command(BaseCommand):
                     a.save(update_fields=["detected_at"])
 
         self.stdout.write(self.style.SUCCESS("Demo data ready."))
-        self.stdout.write("Logins:  admin / Admin@123   |   police_cp / Police@123   |   hosp_aiims / Hospital@123")
+        self.stdout.write("Logins:  admin / Admin@123   |   police_cp / Police@123   |   hosp_aiims / Hospital@123   |   amb_aiims / Ambulance@123")

@@ -83,13 +83,14 @@
     title: 'Evidence Viewer', back: true, tab: tabFor,
     render: async ({ id }) => {
       const a = await SC.get(`/accidents/${id}/`);
-      const media = (a.snapshot ? `<img src="${esc(a.snapshot)}" alt="Accident snapshot" style="width:100%;max-width:860px;border-radius:14px;background:#0F172A;border:1px solid var(--line);display:block">` : SC.ui.empty('No snapshot stored', 'The AI service did not attach an image.', 'image'))
+      const media = (a.snapshot ? `<img src="${esc(a.snapshot)}" alt="Accident snapshot" data-act="zoom-img" title="Click to enlarge" style="width:100%;max-width:860px;border-radius:14px;background:#0F172A;border:1px solid var(--line);display:block;cursor:zoom-in">` : SC.ui.empty('No snapshot stored', 'The AI service did not attach an image.', 'image'))
         + (a.video ? `<video src="${esc(a.video)}" controls playsinline preload="metadata" style="width:100%;max-width:860px;border-radius:14px;margin-top:12px;background:#000;display:block"></video>` : '<div class="card flat mt12 small muted center">No video clip available for this accident.</div>');
       return `${subnav(a.id, 'evidence')}${media}
         <div class="card mt12"><dl class="kv"><dt>Accident ID</dt><dd>${esc(a.accident_id)}</dd><dt>Timestamp</dt><dd>${new Date(a.detected_at).toLocaleString('en-IN')}</dd><dt>Camera ID</dt><dd>${esc(a.camera || 'Mobile / GPS')}</dd><dt>Confidence</dt><dd>${SC.fmt.pct(a.confidence)}</dd></dl>
         <div class="btnrow mt12">${a.snapshot ? `<a class="btn light sm" href="${esc(a.snapshot)}" download>${icon('download', 'sm')} Snapshot</a>` : ''}${a.video ? `<a class="btn light sm" href="${esc(a.video)}" download>${icon('download', 'sm')} Video</a>` : ''}</div></div>`;
     },
   });
+  SC.actions['zoom-img'] = (el) => SC.modal('Snapshot Preview', `<img src="${esc(el.src)}" alt="Accident snapshot" style="width:100%;border-radius:10px;display:block">`);
 
   /* 32. Map and location (single accident) */
   SC.route('/accident/:id/map', {
@@ -159,6 +160,7 @@
       SC.state.mapAll = m;
       return `<div class="chips" id="layers"><span class="chip active" data-layer="accidents">Accidents (${m.accidents.length})</span><span class="chip active" data-layer="hospitals">Hospitals (${m.hospitals.length})</span><span class="chip active" data-layer="police">Police (${m.police.length})</span>${m.cameras.length ? `<span class="chip" data-layer="cameras">Cameras (${m.cameras.length})</span>` : ''}</div>
         <div class="map full" id="map"></div>
+        <div class="map-legend tiny muted mt8"><span><i style="background:#DC2626"></i>High</span><span><i style="background:#D97706"></i>Medium</span><span><i style="background:#059669"></i>Low / Hospital (H)</span><span><i style="background:#1D4ED8"></i>Police (P)</span>${m.cameras.length ? '<span><i style="background:#64748B"></i>Camera (C)</span>' : ''}</div>
         ${SC.ui.section('Active incidents')}<div class="list">${active.length ? active.map((a) => SC.ui.accCard(a)).join('') : SC.ui.empty('No active incidents', 'Detected accidents will appear on the map.', 'map')}</div>`;
     },
     mount: (el) => {

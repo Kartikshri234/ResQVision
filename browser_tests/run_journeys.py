@@ -142,14 +142,10 @@ def sign_out(page, base):
     page.goto(base + "/#/profile")
     page.wait_for_selector('[data-act="logout"]')
     page.click('[data-act="logout"]')
-    # The app may ask for confirmation before signing out.
-    try:
-        page.wait_for_selector('form[data-form="login"]', timeout=3000)
-        return
-    except Exception:
-        confirm = page.locator("#modal-root button", has_text=re.compile(r"sign out|log ?out|yes|confirm", re.I))
-        if confirm.count():
-            confirm.first.click()
+    page.wait_for_selector('#modal-root .modal', timeout=5000)
+    confirm = page.locator("#modal-root button", has_text=re.compile(r"sign out|log ?out|yes|confirm", re.I))
+    assert confirm.count() >= 1, "sign-out confirmation button missing"
+    confirm.first.click()
     page.wait_for_selector('form[data-form="login"]', timeout=8000)
 
 

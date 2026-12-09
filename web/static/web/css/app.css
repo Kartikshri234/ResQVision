@@ -707,6 +707,9 @@ label.fld { display: block; font-size: 13px; font-weight: 600; margin-bottom: 14
 .map { position: relative; width: 100%; height: 320px; border-radius: var(--r); overflow: hidden; background: var(--lblue); z-index: 1; border: 1px solid var(--line); }
 .map.sm { height: 240px; }
 .map.full { height: calc(100vh - 250px); min-height: 340px; }
+.map-legend { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.map-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.map-legend i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .pin { width: 30px; height: 30px; border-radius: 50% 50% 50% 4px; transform: rotate(-45deg); display: grid; place-items: center; border: 2px solid #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, .3); }
 .pin > span { transform: rotate(45deg); color: #fff; font-weight: 800; font-size: 12px; }
 

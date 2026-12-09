@@ -202,8 +202,13 @@
     },
   });
   SC.actions.step = (el) => {
+    const totalEl = document.getElementById('v-total_beds');
+    const availEl = document.getElementById('v-available_beds');
     const span = document.getElementById('v-' + el.dataset.f);
-    span.textContent = Math.max(0, Number(span.textContent) + Number(el.dataset.d));
+    let next = Math.max(0, Number(span.textContent) + Number(el.dataset.d));
+    if (el.dataset.f === 'available_beds') next = Math.min(next, Number(totalEl.textContent));
+    span.textContent = next;
+    if (el.dataset.f === 'total_beds' && Number(availEl.textContent) > next) availEl.textContent = next;
   };
   SC.actions['save-capacity'] = (el) => SC.run(el, async () => {
     await SC.patch('/hospital/me/', { accepting_emergencies: document.getElementById('cap-emerg').checked, total_beds: Number(document.getElementById('v-total_beds').textContent), available_beds: Number(document.getElementById('v-available_beds').textContent) });
