@@ -150,14 +150,14 @@
       const free = items.filter((i) => i.status === 'available').length;
       return `<div class="toolbar"><div class="small muted">${items.length} registered ambulance${items.length === 1 ? '' : 's'}</div><button class="btn sm" data-act="amb-add">${icon('plus', 'sm')} Add ambulance</button></div>
         <div class="grid2">${SC.ui.tile(free, 'Available', 'truck', 'green')}${SC.ui.tile(items.length - free, 'Busy / maintenance', 'clock', 'orange')}</div>
-        <div class="list mt12">${items.length ? items.map((t) => `<div class="card"><div class="row between"><b>${icon('truck', 'sm')} ${esc(t.vehicle_number)}</b>${ambBadge(t.status)}</div><div class="small muted mt8">${esc(t.driver_name || 'No driver set')}${t.driver_phone ? ' &middot; <a href="tel:' + esc(t.driver_phone) + '">' + esc(t.driver_phone) + '</a>' : ''}</div>
+        <div class="list mt12">${items.length ? items.map((t) => `<div class="card"><div class="row between"><b>${icon('truck', 'sm')} ${esc(t.vehicle_number)}</b>${ambBadge(t.status)}</div><div class="small muted mt8">${esc(t.driver_name || 'No driver set')}${t.driver_phone ? ' &middot; <a href="tel:' + esc(t.driver_phone) + '">' + esc(t.driver_phone) + '</a>' : ''}${t.account ? ' &middot; Login: ' + esc(t.account) : ''}</div>
           <div class="btnrow mt12"><button class="btn sm light" data-act="amb-edit" data-id="${t.id}">${icon('edit', 'sm')} Edit</button><button class="btn sm ghost" style="color:var(--red)" data-act="amb-del" data-id="${t.id}">${icon('trash', 'sm')}</button></div></div>`).join('') : SC.ui.empty('No ambulances registered', 'Click "Add ambulance" to register one.', 'truck')}</div>
         <button class="fab" data-act="amb-add" aria-label="Add">${icon('plus', 'lg')}</button>`;
     },
   });
   const ambForm = (item) => SC.formModal({
-    title: item ? 'Edit ambulance' : 'Add ambulance', submit: item ? 'Save changes' : 'Create', values: item ? { ...item } : { status: 'available' },
-    fields: [{ label: 'Vehicle number', name: 'vehicle_number', required: true }, { label: 'Driver name', name: 'driver_name' }, { label: 'Driver phone', name: 'driver_phone', type: 'tel' }].concat(item ? [{ label: 'Status', name: 'status', type: 'select', options: AMB_STATUS }] : []),
+    title: item ? 'Edit ambulance' : 'Add ambulance', submit: item ? 'Save changes' : 'Create', values: item ? { ...item, account_username: item.account || '' } : { status: 'available', account_username: '' },
+    fields: [{ label: 'Vehicle number', name: 'vehicle_number', required: true }, { label: 'Driver name', name: 'driver_name' }, { label: 'Driver phone', name: 'driver_phone', type: 'tel' }, { label: 'Driver login (username of an ambulance user)', name: 'account_username', placeholder: 'optional' }].concat(item ? [{ label: 'Status', name: 'status', type: 'select', options: AMB_STATUS }] : []),
     onSubmit: async (d) => { if (item) await SC.patch(`/ambulances/${item.id}/`, d); else await SC.post('/ambulances/', d); SC.toast('Saved', 'success'); SC.render(); },
   });
   SC.actions['amb-add'] = () => ambForm(null);
@@ -208,5 +208,30 @@
   SC.actions['save-capacity'] = (el) => SC.run(el, async () => {
     await SC.patch('/hospital/me/', { accepting_emergencies: document.getElementById('cap-emerg').checked, total_beds: Number(document.getElementById('v-total_beds').textContent), available_beds: Number(document.getElementById('v-available_beds').textContent) });
     SC.toast('Capacity updated', 'success');
+  });
+
+  /* Ambulance responder dashboard */
+  SC.route('/ambulance', {
+    title: 'Ambulance Missions', tab: '/ambulance', roles: ['ambulance'], live: 8000,
+    render: async () => {
+      const d = await SC.get('/ambulance/me/');
+      const amb = d.ambulance;
+      if (!amb) {
+        return SC.ui.empty('No ambulance linked', 'Ask your hospital or administrator to link your username to an ambulance vehicle.', 'truck');
+      }
+      const missionCard = (a) => {
+        const al = a.my_alert;
+        const btn = al && al.status === 'dispatched'
+          ? `<button class="btn sm" data-act="set-state" data-id="${al.id}" data-action="arrive">${icon('pin', 'sm')} Reached scene</button>`
+          : al && al.status === 'arrived'
+            ? `<button class="btn sm green" data-act="set-state" data-id="${al.id}" data-action="resolve">${icon('check', 'sm')} Mark completed</button>`
+            : '';
+        return `<div>${SC.ui.accCard(a)}<div class="btnrow mt8">${btn}<a class="btn sm light" target="_blank" rel="noopener" href="${SC.gmapsLink(a.latitude, a.longitude)}">${icon('nav', 'sm')} Route</a></div></div>`;
+      };
+      return `<div class="hero"><div class="row between wrap"><div><div class="small muted">${esc(amb.hospital)}</div><h2>${esc(amb.vehicle_number)}</h2><p class="small muted mt8">${esc(amb.driver_name || SC.state.user.full_name)}</p></div>${ambBadge(amb.status)}</div></div>
+        <div class="grid2 mt12">${SC.ui.tile(d.active.length, 'Active missions', 'zap', d.active.length ? 'red' : '')}${SC.ui.tile(d.history.length, 'Completed', 'check', 'green')}</div>
+        ${SC.ui.section('Active dispatch')}<div class="list">${d.active.length ? d.active.map(missionCard).join('') : SC.ui.empty('Standby', 'No active dispatch assigned to this vehicle.', 'truck')}</div>
+        ${d.history.length ? `${SC.ui.section('Recent missions')}<div class="list">${d.history.slice(0, 10).map((a) => SC.ui.accCard(a)).join('')}</div>` : ''}`;
+    },
   });
 })();

@@ -41,6 +41,7 @@ class Ambulance(models.Model):
     driver_name = models.CharField(max_length=100, blank=True)
     driver_phone = models.CharField(max_length=20, blank=True)
     status = models.CharField(max_length=12, choices=STATUS, default="available")
+    account = models.OneToOneField(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="ambulance_profile")
 
     def __str__(self):
         return self.vehicle_number
@@ -54,6 +55,11 @@ class Camera(models.Model):
     road_name = models.CharField(max_length=150, blank=True)
     stream_url = models.CharField(max_length=255, blank=True)
     is_active = models.BooleanField(default=True)
+    last_seen = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def is_online(self):
+        return bool(self.last_seen and (timezone.now() - self.last_seen).total_seconds() <= 120)
 
     def __str__(self):
         return f"{self.camera_id} - {self.name}"

@@ -279,6 +279,7 @@
     admin: [['Home', '/admin/console', 'home'], ['Accidents', '/admin/accidents', 'alert'], ['Services', '/admin/services', 'server'], ['Analytics', '/admin/analytics', 'chart'], ['Profile', '/profile', 'user']],
     police: [['Home', '/police/home', 'home'], ['Accidents', '/police/alerts', 'alert'], ['Map', '/map', 'map'], ['Notifications', '/notifications', 'bell'], ['Profile', '/profile', 'user']],
     hospital: [['Home', '/hospital/home', 'home'], ['Emergencies', '/hospital/alerts', 'alert'], ['Map', '/map', 'map'], ['Notifications', '/notifications', 'bell'], ['Profile', '/profile', 'user']],
+    ambulance: [['Missions', '/ambulance', 'truck'], ['Notifications', '/notifications', 'bell'], ['Profile', '/profile', 'user']],
   };
 
   SC.sidenav = {
@@ -290,6 +291,8 @@
       'Account', ['Notifications', '/notifications', 'bell'], ['My profile', '/profile', 'user']],
     hospital: ['Emergency Desk', ['Dashboard', '/hospital/home', 'home'], ['Emergency alerts', '/hospital/alerts', 'bell'], ['Active responses', '/hospital/response', 'activity'], ['History', '/hospital/history', 'clock'],
       'Resources', ['Ambulances', '/hospital/ambulances', 'truck'], ['Bed capacity', '/hospital/capacity', 'bed'], ['Live map', '/map', 'map'],
+      'Account', ['Notifications', '/notifications', 'bell'], ['My profile', '/profile', 'user']],
+    ambulance: ['Responder Unit', ['Active missions', '/ambulance', 'truck'],
       'Account', ['Notifications', '/notifications', 'bell'], ['My profile', '/profile', 'user']],
   };
 

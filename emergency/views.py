@@ -1,8 +1,10 @@
 """REST API for ResQVision. Every endpoint is role-aware: admins see everything,
 police and hospital users only see accidents their organisation was alerted about."""
 from datetime import timedelta
+import csv
 from functools import wraps
 import hmac
+import io
 import logging
 import math
 import mimetypes
@@ -54,6 +56,10 @@ def my_org(user):
     return None
 
 
+def _my_ambulance(user):
+    return getattr(user, "ambulance_profile", None) if user.role == "ambulance" else None
+
+
 def base_qs():
     return Accident.objects.select_related("camera").prefetch_related(
         "alerts__police_station", "alerts__hospital", "alerts__ambulance", "timeline")
@@ -63,6 +69,9 @@ def scoped(user):
     qs = base_qs()
     if user.role == "admin":
         return qs
+    if user.role == "ambulance":
+        amb = _my_ambulance(user)
+        return qs.filter(alerts__ambulance=amb) if amb else qs.none()
     org = my_org(user)
     if not org:
         return qs.none()
@@ -92,10 +101,13 @@ def alert_json(al):
 def accident_json(a, user, detail=False):
     alerts = list(a.alerts.all())
     org = my_org(user)
+    amb = _my_ambulance(user)
     mine = None
     for al in alerts:
         if org and ((user.role == "police" and al.police_station_id == org.id) or
                     (user.role == "hospital" and al.hospital_id == org.id)):
+            mine = alert_json(al)
+        elif amb and al.ambulance_id == amb.id:
             mine = alert_json(al)
     d = {
         "id": a.id, "accident_id": a.accident_id, "detected_at": a.detected_at.isoformat(),
@@ -166,7 +178,8 @@ def false_alarm_count():
 def camera_json(c):
     return {"id": c.id, "camera_id": c.camera_id, "name": c.name, "latitude": c.latitude,
             "longitude": c.longitude, "road_name": c.road_name, "stream_url": c.stream_url,
-            "is_active": c.is_active}
+            "is_active": c.is_active, "last_seen": c.last_seen.isoformat() if c.last_seen else None,
+            "is_online": c.is_online}
 
 
 # ---------------------------------------------------------------- dashboard / map
@@ -227,8 +240,7 @@ def map_data(request):
 
 
 # ---------------------------------------------------------------- accidents
-@api_view(["GET"])
-def accidents(request):
+def _filtered_accidents(request):
     u = request.user
     qs = scoped(u)
     view = request.query_params.get("view", "all")
@@ -239,7 +251,7 @@ def accidents(request):
             qs = qs.filter(status__in=ACTIVE)
         elif view == "history":
             qs = qs.filter(status__in=DONE)
-    elif view in ("new", "active", "history"):
+    elif view in ("new", "active", "history") and u.role in ("police", "hospital"):
         org = my_org(u)
         field = "alerts__police_station" if u.role == "police" else "alerts__hospital"
         sts = {"new": ["pending"], "active": ["accepted", "dispatched", "arrived"],
@@ -253,7 +265,44 @@ def accidents(request):
     sev = request.query_params.get("severity")
     if sev in ("low", "medium", "high"):
         qs = qs.filter(severity=sev)
-    return Response([accident_json(a, u) for a in qs.distinct()[:200]])
+    return qs.distinct()
+
+
+@api_view(["GET"])
+def accidents(request):
+    u = request.user
+    return Response([accident_json(a, u) for a in _filtered_accidents(request)[:200]])
+
+
+def _csv_cell(val):
+    s = str(val or "")
+    return "'" + s if s[:1] in ("=", "+", "-", "@") else s
+
+
+@api_view(["GET"])
+def accidents_export(request):
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Accident ID", "Detected At", "Type", "Severity", "Confidence %", "Status",
+                "Location", "Latitude", "Longitude", "Camera", "Vehicles", "People Count"])
+    for a in _filtered_accidents(request)[:1000]:
+        w.writerow([
+            _csv_cell(a.accident_id),
+            timezone.localtime(a.detected_at).strftime("%Y-%m-%d %H:%M:%S"),
+            _csv_cell(a.accident_type),
+            _csv_cell(a.severity),
+            round(a.confidence * 100),
+            _csv_cell(a.get_status_display()),
+            _csv_cell(a.location),
+            a.latitude,
+            a.longitude,
+            _csv_cell(a.camera.camera_id if a.camera else ""),
+            _csv_cell(a.vehicles),
+            a.people_count,
+        ])
+    resp = HttpResponse(buf.getvalue(), content_type="text/csv; charset=utf-8")
+    resp["Content-Disposition"] = 'attachment; filename="resqvision-accidents.csv"'
+    return resp
 
 
 @api_view(["GET"])
@@ -265,6 +314,9 @@ def accident_detail(request, pk):
 def _can_view_accident(user, pk):
     if user.role == "admin":
         return True
+    if user.role == "ambulance":
+        amb = _my_ambulance(user)
+        return bool(amb and Alert.objects.filter(accident_id=pk, ambulance=amb).exists())
     org = my_org(user)
     if not org:
         return False
@@ -341,13 +393,17 @@ def _alert_respond(request, pk):
         Alert.objects.select_related("accident", "police_station", "hospital", "ambulance")
         .select_for_update(of=("self",)), pk=pk)
     u, org, acc = request.user, al.org, al.accident
-    if not (u.role == "admin" or (org and org.account_id == u.id)):
+    is_ambulance = u.role == "ambulance" and al.ambulance_id and al.ambulance.account_id == u.id
+    if not (u.role == "admin" or (org and org.account_id == u.id) or is_ambulance):
         return err("This alert is not assigned to you.", 403)
     if acc.status == "closed":
         return err("This incident is closed.")
     d = request.data
     action, s = d.get("action"), al.status
-    who = (org.name if org else "Admin") + (" (via admin)" if u.role == "admin" else "")
+    if is_ambulance and action not in ("arrive", "resolve"):
+        return err("Ambulance accounts can only mark arrival and completion.", 403)
+    who = (f"Ambulance {al.ambulance.vehicle_number}" if is_ambulance
+           else (org.name if org else "Admin") + (" (via admin)" if u.role == "admin" else ""))
     if action == "accept" and s == "pending":
         al.status = "accepted"
         msg = f"{who} accepted the incident"
@@ -549,7 +605,44 @@ def hospital_me(request):
 # ---------------------------------------------------------------- ambulances
 def _amb_json(a):
     return {"id": a.id, "hospital": a.hospital.name, "vehicle_number": a.vehicle_number,
-            "driver_name": a.driver_name, "driver_phone": a.driver_phone, "status": a.status}
+            "driver_name": a.driver_name, "driver_phone": a.driver_phone, "status": a.status,
+            "account": a.account.username if a.account_id else ""}
+
+
+def _resolve_ambulance_account(name, instance=None):
+    name = (name or "").strip()
+    if not name:
+        return None
+    user = User.objects.filter(username__iexact=name, role="ambulance").first()
+    if not user:
+        raise ValueError(f"No ambulance user named '{name}'.")
+    qs = Ambulance.objects.filter(account=user)
+    if instance is not None:
+        qs = qs.exclude(pk=instance.pk)
+    if qs.exists():
+        raise ValueError("That user is already linked to another ambulance.")
+    return user
+
+
+@api_view(["GET"])
+def ambulance_me(request):
+    if request.user.role != "ambulance":
+        return err("Ambulance access required.", 403)
+    amb = Ambulance.objects.select_related("hospital", "account").filter(account=request.user).first()
+    if not amb:
+        return Response({"ambulance": None, "active": [], "history": []})
+    alerts = (Alert.objects.filter(ambulance=amb).select_related("accident__camera")
+              .prefetch_related("accident__alerts__police_station", "accident__alerts__hospital",
+                                "accident__alerts__ambulance")
+              .order_by("-updated_at", "-id"))
+    active, history = [], []
+    for al in alerts[:50]:
+        item = accident_json(al.accident, request.user)
+        if al.status in ("accepted", "dispatched", "arrived") and al.accident.status != "closed":
+            active.append(item)
+        else:
+            history.append(item)
+    return Response({"ambulance": _amb_json(amb), "active": active, "history": history})
 
 
 def _hospital_for(request):
@@ -572,18 +665,23 @@ def ambulances(request):
         vehicle = (request.data.get("vehicle_number") or "").strip()
         if not vehicle:
             return err("Vehicle number is required.")
+        try:
+            acct = _resolve_ambulance_account(request.data.get("account_username")) if "account_username" in request.data else None
+        except ValueError as e:
+            return err(str(e))
         a = Ambulance.objects.create(hospital=h, vehicle_number=vehicle[:30],
                                      driver_name=str(request.data.get("driver_name") or "")[:100],
-                                     driver_phone=str(request.data.get("driver_phone") or "")[:20])
+                                     driver_phone=str(request.data.get("driver_phone") or "")[:20],
+                                     account=acct)
         return Response(_amb_json(a), status=201)
-    qs = Ambulance.objects.select_related("hospital")
+    qs = Ambulance.objects.select_related("hospital", "account")
     qs = qs.filter(hospital=h) if h else (qs if request.user.role == "admin" else qs.none())
     return Response([_amb_json(a) for a in qs.order_by("vehicle_number")])
 
 
 @api_view(["PATCH", "DELETE"])
 def ambulance_item(request, pk):
-    a = get_object_or_404(Ambulance.objects.select_related("hospital"), pk=pk)
+    a = get_object_or_404(Ambulance.objects.select_related("hospital", "account"), pk=pk)
     if not (request.user.role == "admin" or a.hospital.account_id == request.user.id):
         return err("Not allowed.", 403)
     if request.method == "DELETE":
@@ -592,6 +690,11 @@ def ambulance_item(request, pk):
         a.delete()
         return Response({"ok": True})
     d = request.data
+    if "account_username" in d:
+        try:
+            a.account = _resolve_ambulance_account(d.get("account_username"), instance=a)
+        except ValueError as e:
+            return err(str(e))
     if d.get("status") in ("available", "dispatched", "maintenance"):
         a.status = d["status"]
     for f, n in (("vehicle_number", 30), ("driver_name", 100), ("driver_phone", 20)):
@@ -781,14 +884,36 @@ def check_upload(f, kind):
     return None
 
 
+def _valid_api_key(request):
+    provided = request.headers.get("X-API-Key", "")
+    expected = settings.AI_SERVICE_API_KEY
+    return bool(expected and hmac.compare_digest(provided.encode(), expected.encode()))
+
+
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def camera_heartbeat(request):
+    """Heartbeat ping from the Python AI service so admins can see which cameras are online."""
+    if not _valid_api_key(request):
+        return err("Invalid API key.", 401)
+    cid = str(request.data.get("camera_id") or "").strip()
+    if not cid:
+        return err("camera_id is required.")
+    cam = Camera.objects.filter(camera_id=cid).first()
+    if not cam:
+        return err("Unknown camera_id.", 404)
+    cam.last_seen = timezone.now()
+    cam.save(update_fields=["last_seen"])
+    return Response({"ok": True, "camera_id": cam.camera_id, "last_seen": cam.last_seen.isoformat()})
+
+
 @api_view(["POST"])
 @authentication_classes([])
 @permission_classes([AllowAny])
 def ingest(request):
     """Verified accident events from the Python AI service (multipart or JSON, X-API-Key header)."""
-    provided = request.headers.get("X-API-Key", "")
-    expected = settings.AI_SERVICE_API_KEY
-    if not expected or not hmac.compare_digest(provided.encode(), expected.encode()):
+    if not _valid_api_key(request):
         return err("Invalid API key.", 401)
     d = request.data
     cam = Camera.objects.filter(camera_id=d.get("camera_id")).first()

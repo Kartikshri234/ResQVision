@@ -86,6 +86,8 @@
     },
   });
 
+  const camOnlineBadge = (c) => c.is_online ? '<span class="badge green">Online</span>' : c.last_seen ? `<span class="badge orange">Offline (${SC.fmt.ago(c.last_seen)})</span>` : '<span class="badge gray">No heartbeat</span>';
+
   /* 11. Live monitoring */
   SC.route('/admin/live', {
     title: 'Live Monitoring', back: '/admin/home', tab: '/admin/home', roles: ADMIN, live: 5000,
@@ -95,27 +97,29 @@
       return `<div class="grid2">${SC.ui.tile(`${on}/${cams.length}`, 'Cameras active', 'camera', on ? 'green' : 'orange')}${SC.ui.tile(active.length, 'Live accidents', 'zap', active.length ? 'red' : '')}</div>
         ${pending.length ? `${SC.ui.section('Awaiting verification')}<div class="list">${pending.map((a) => `<div class="card">${SC.ui.accCard(a).replace('card clickable', 'card flat clickable')}<div class="btnrow mt12"><button class="btn sm green" data-act="acc-op" data-op="confirm" data-id="${a.id}">Confirm &amp; alert</button><button class="btn sm light" data-act="acc-op" data-op="dismiss" data-id="${a.id}">False alarm</button></div></div>`).join('')}</div>` : ''}
         ${SC.ui.section('Active incidents')}<div class="list">${active.length ? active.map((a) => SC.ui.accCard(a)).join('') : SC.ui.empty('All clear', 'No active accidents right now.', 'check')}</div>
-        ${SC.ui.section('CCTV cameras')}<div class="list">${cams.map((c) => `<div class="card row"><span style="color:${c.is_active ? 'var(--green)' : '#94A3B8'}">${icon('camera', 'lg')}</span><div class="grow"><b class="small">${esc(c.camera_id)} &middot; ${esc(c.name)}</b><div class="tiny muted">${esc(c.road_name || '')}</div></div><span class="badge ${c.is_active ? 'green' : 'gray'}">${c.is_active ? 'Active' : 'Inactive'}</span></div>`).join('')}</div>`;
+        ${SC.ui.section('CCTV cameras')}<div class="list">${cams.map((c) => `<div class="card row"><span style="color:${c.is_online ? 'var(--green)' : c.is_active ? 'var(--navy)' : '#94A3B8'}">${icon('camera', 'lg')}</span><div class="grow"><b class="small">${esc(c.camera_id)} &middot; ${esc(c.name)}</b><div class="tiny muted">${esc(c.road_name || '')}</div></div><div class="row wrap" style="gap:6px">${camOnlineBadge(c)}<span class="badge ${c.is_active ? 'green' : 'gray'}">${c.is_active ? 'Active' : 'Inactive'}</span></div></div>`).join('')}</div>`;
     },
   });
 
   /* 12. Accidents list with filters */
   SC.state.accFilter = { q: '', f: 'all', severity: '' };
   const FILTERS = [['all', 'All'], ['active', 'Active'], ['new', 'Verification'], ['history', 'Resolved / closed']];
-  const accQuery = () => {
+  const accParams = () => {
     const f = SC.state.accFilter; const p = new URLSearchParams();
     if (f.q) p.set('q', f.q);
     if (f.f !== 'all') p.set('view', f.f);
     if (f.severity) p.set('severity', f.severity);
-    return '/accidents/?' + p.toString();
+    return p.toString();
   };
+  const accQuery = () => '/accidents/?' + accParams();
   SC.route('/admin/accidents', {
     title: 'Accidents', tab: '/admin/accidents', roles: ADMIN, live: 10000,
     render: async (_, q) => {
       if (q.f) { SC.state.accFilter.f = q.f; }
       const f = SC.state.accFilter;
       const list = await SC.get(accQuery());
-      return `<div class="toolbar"><div class="searchbox">${icon('search')}<input id="acc-q" placeholder="Search ID, location, type" value="${esc(f.q)}"></div><button class="btn sm" data-act="simulate">${icon('zap', 'sm')} Simulate</button></div>
+      const qs = accParams();
+      return `<div class="toolbar"><div class="searchbox">${icon('search')}<input id="acc-q" placeholder="Search ID, location, type" value="${esc(f.q)}"></div><div class="row wrap"><a class="btn sm light" href="/api/accidents/export/${qs ? '?' + qs : ''}" download>${icon('download', 'sm')} Export CSV</a><button class="btn sm" data-act="simulate">${icon('zap', 'sm')} Simulate</button></div></div>
         <div class="chips">${FILTERS.map(([v, l]) => `<span class="chip ${f.f === v ? 'active' : ''}" data-act="acc-filter" data-key="f" data-val="${v}">${l}</span>`).join('')}</div>
         <div class="chips">${[['', 'Any severity'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']].map(([v, l]) => `<span class="chip ${f.severity === v ? 'active' : ''}" data-act="acc-filter" data-key="severity" data-val="${v}">${l}</span>`).join('')}</div>
         <div class="muted small mb8">${list.length} accident${list.length === 1 ? '' : 's'}</div>
@@ -204,7 +208,7 @@
     path: '/admin/cameras', endpoint: '/cameras/', title: 'CCTV Cameras', noun: 'camera', icon: 'camera',
     defaults: { is_active: true },
     fields: () => [{ label: 'Camera ID (used by the AI service)', name: 'camera_id', required: true }, { label: 'Camera name', name: 'name', required: true }, { label: 'Road / area name', name: 'road_name' }, { ...coord, label: 'Latitude', name: 'latitude' }, { ...coord, label: 'Longitude', name: 'longitude' }, { label: 'Stream URL (RTSP / HTTP)', name: 'stream_url' }, { label: 'Active', name: 'is_active', type: 'checkbox' }],
-    card: (c) => `<div class="card"><div class="row between"><b>${icon('camera', 'sm')} ${esc(c.camera_id)}</b>${activeBadge(c)}</div><div class="small mt8">${esc(c.name)}</div><div class="small muted">${esc(c.road_name || '')} &middot; ${c.latitude.toFixed(4)}, ${c.longitude.toFixed(4)}</div>${editBtns(c)}</div>`,
+    card: (c) => `<div class="card"><div class="row between"><b>${icon('camera', 'sm')} ${esc(c.camera_id)}</b><div class="row" style="gap:6px">${camOnlineBadge(c)}${activeBadge(c)}</div></div><div class="small mt8">${esc(c.name)}</div><div class="small muted">${esc(c.road_name || '')} &middot; ${c.latitude.toFixed(4)}, ${c.longitude.toFixed(4)}</div>${editBtns(c)}</div>`,
   });
   crud({
     path: '/admin/users', endpoint: '/users/', title: 'Users', noun: 'user', icon: 'users',
@@ -232,7 +236,8 @@
       const a = total ? (sev.high / total) * 100 : 0, b = total ? a + (sev.medium / total) * 100 : 0;
       const donut = total ? `conic-gradient(var(--red) 0 ${a}%, var(--orange) ${a}% ${b}%, var(--green) ${b}% 100%)` : 'var(--lblue)';
       const statusItems = Object.keys(d.status).map((k) => ({ label: SC.STATUS[k] || k, count: d.status[k] }));
-      return `<div class="grid4">${SC.ui.tile(d.ai.detections, 'AI detections', 'alert')}${SC.ui.tile(d.ai.avg_confidence + '%', 'Avg AI confidence', 'activity', 'green')}${SC.ui.tile(d.alerts.acceptance_rate + '%', 'Alert response rate', 'check')}${SC.ui.tile(d.ai.pending_verification, 'Pending verification', 'clock', 'orange')}</div>
+      return `<div class="toolbar"><div class="small muted">System-wide incident and AI detection metrics</div><a class="btn sm light" href="/api/accidents/export/" download>${icon('download', 'sm')} Export CSV</a></div>
+        <div class="grid4">${SC.ui.tile(d.ai.detections, 'AI detections', 'alert')}${SC.ui.tile(d.ai.avg_confidence + '%', 'Avg AI confidence', 'activity', 'green')}${SC.ui.tile(d.alerts.acceptance_rate + '%', 'Alert response rate', 'check')}${SC.ui.tile(d.ai.pending_verification, 'Pending verification', 'clock', 'orange')}</div>
         <div class="cols2 mt8">
           <div>${SC.ui.section('Accidents - last 14 days')}<div class="card">${bars(d.daily.map((t) => t.count), d.daily.map((t) => t.date.split(' ')[0]))}</div></div>
           <div>${SC.ui.section('Severity (AI estimate)')}<div class="card row"><div class="donut" style="background:${donut}"><div>${total}</div></div><div class="legend small"><p><i style="background:var(--red)"></i>High: ${sev.high}</p><p class="mt8"><i style="background:var(--orange)"></i>Medium: ${sev.medium}</p><p class="mt8"><i style="background:var(--green)"></i>Low: ${sev.low}</p></div></div></div>

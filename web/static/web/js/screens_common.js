@@ -170,10 +170,4 @@
     if (el.dataset.acc) SC.go('/accident/' + el.dataset.acc);
     else el.classList.remove('unread');
   };
-
-  /* Ambulance role (future module) */
-  SC.route('/ambulance', {
-    title: 'Ambulance', roles: ['ambulance'],
-    render: async () => `<div class="card center mt24">${icon('truck', 'lg')}<h2 class="mt12">Responder module coming soon</h2><p class="muted mt8 small">Ambulance dispatch, navigation and mission history are planned for a future version. Your hospital dispatcher can already assign ambulances from the Hospital dashboard.</p><button class="btn mt16" data-act="logout">Sign out</button></div>`,
-  });
 })();

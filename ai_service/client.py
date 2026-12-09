@@ -76,5 +76,16 @@ class DjangoClient:
         raise RuntimeError(f"Could not deliver the event after {retries} attempts: {last}")
 
     def heartbeat(self, camera_id: str) -> bool:
-        """The backend has no heartbeat endpoint; kept so run_detector.py can call it safely."""
-        return True
+        """Report that the camera stream is alive (POST /api/cameras/heartbeat/)."""
+        if not camera_id:
+            return False
+        try:
+            resp = requests.post(
+                f"{self.base}/api/cameras/heartbeat/",
+                json={"camera_id": camera_id},
+                headers=self.headers,
+                timeout=5,
+            )
+            return resp.ok
+        except requests.RequestException:
+            return False

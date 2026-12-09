@@ -1,15 +1,15 @@
 """Extra security headers (Content-Security-Policy and Permissions-Policy)."""
 from django.conf import settings
 
-# The portal loads Leaflet from unpkg.com and map tiles from OpenStreetMap; everything else is same-origin.
+# Leaflet is vendored locally under /static/web/vendor/leaflet/; only OpenStreetMap tiles are external.
 # 'unsafe-inline' is needed because the single-page app builds markup with inline style attributes and the
 # page carries one small inline config script. Framing, <base> hijacking, plugins and cross-origin form posts
 # are blocked, and scripts / requests can only go to the listed hosts.
 DEFAULT_CSP = "; ".join([
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' https://unpkg.com",
-    "style-src 'self' 'unsafe-inline' https://unpkg.com",
-    "img-src 'self' data: blob: https://unpkg.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org",
     "media-src 'self' blob:",
     "connect-src 'self'",
     "font-src 'self' data:",

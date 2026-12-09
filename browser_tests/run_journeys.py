@@ -72,6 +72,8 @@ def setup_django(tmp):
                              email="j-police@example.com", police_station=station)
     User.objects.create_user("j-hosp", password=PW, role="hospital", is_approved=True,
                              email="j-hosp@example.com", hospital=hospital)
+    amb_user = User.objects.create_user("j-amb", password=PW, role="ambulance", is_approved=True,
+                                        email="j-amb@example.com", first_name="Journey Amb")
     alerted = Accident.objects.create(latitude=12.9716, longitude=77.5946, location="Journey Road",
                                       confidence=0.95, status="alert_sent", severity="high")
     police_alert = Alert.objects.create(accident=alerted, kind="police", police_station=station, distance_km=0.1)
@@ -87,9 +89,16 @@ def setup_django(tmp):
                                        confidence=0.91, status="alert_sent", severity="high")
     hosp_alert = Alert.objects.create(accident=hosp_acc, kind="hospital", hospital=hospital, distance_km=0.1)
     ambulance = Ambulance.objects.create(hospital=hospital, vehicle_number="JRN-AMB-1", driver_name="Journey Driver")
+    amb_acc = Accident.objects.create(latitude=12.9730, longitude=77.5960, location="Ambulance Road",
+                                      confidence=0.92, status="team_dispatched", severity="high")
+    linked_amb = Ambulance.objects.create(hospital=hospital, vehicle_number="JRN-AMB-2", driver_name="Journey Amb",
+                                          status="dispatched", account=amb_user)
+    amb_alert = Alert.objects.create(accident=amb_acc, kind="hospital", hospital=hospital,
+                                     status="dispatched", ambulance=linked_amb, distance_km=0.4)
     return {"alerted": alerted.pk, "police_alert": police_alert.pk, "pending": pending.pk,
             "dispatch_acc": dispatch_acc.pk, "dispatch_alert": dispatch_alert.pk,
-            "hosp_acc": hosp_acc.pk, "hosp_alert": hosp_alert.pk, "ambulance": ambulance.pk}
+            "hosp_acc": hosp_acc.pk, "hosp_alert": hosp_alert.pk, "ambulance": ambulance.pk,
+            "amb_acc": amb_acc.pk, "amb_alert": amb_alert.pk}
 
 
 def start_server(port, tmp):
@@ -383,6 +392,20 @@ def j_admin_settings_save(page, base, ids):
         (s.min_confidence, s.notify_radius_km, s.max_police, s.max_hospitals)
 
 
+def j_ambulance_field_completion(page, base, ids):
+    from emergency.models import Alert
+    login(page, base, "j-amb")
+    wait_signed_in(page)
+    page.wait_for_selector("text=JRN-AMB-2")
+    page.wait_for_selector('[data-act="set-state"][data-action="arrive"]')
+    page.click('[data-act="set-state"][data-action="arrive"]')
+    page.wait_for_selector('[data-act="set-state"][data-action="resolve"]')
+    assert Alert.objects.get(pk=ids["amb_alert"]).status == "arrived"
+    page.click('[data-act="set-state"][data-action="resolve"]')
+    page.wait_for_selector("text=Standby")
+    assert Alert.objects.get(pk=ids["amb_alert"]).status == "resolved"
+
+
 JOURNEYS = [
     j_invalid_login,
     j_police_accept_and_logout,
@@ -396,6 +419,7 @@ JOURNEYS = [
     j_hospital_accept_and_assign_ambulance,
     j_admin_hospital_crud,
     j_admin_settings_save,
+    j_ambulance_field_completion,
 ]
 
 
