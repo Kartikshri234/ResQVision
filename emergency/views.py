@@ -13,7 +13,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Avg, Count, Q
+from django.db.models import Avg, Count, F, Q
 from django.db.models.functions import ExtractHour, TruncDate
 from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404
@@ -93,6 +93,7 @@ def alert_json(al):
     return {
         "id": al.id, "kind": al.kind, "org": al.org_name, "distance_km": al.distance_km,
         "status": al.status, "reject_reason": al.reject_reason, "team_name": al.team_name,
+        "notes": al.notes,
         "ambulance": al.ambulance.vehicle_number if al.ambulance_id else "",
         "updated_at": al.updated_at.isoformat(),
     }
@@ -227,6 +228,16 @@ def map_data(request):
     wanted = ACTIVE + (["verification_pending"] if u.role == "admin" else [])
     accs = scoped(u).filter(status__in=wanted).distinct()
     org = my_org(u)
+    amb_qs = Ambulance.objects.select_related("hospital", "account").filter(
+        latitude__isnull=False, longitude__isnull=False
+    )
+    if u.role == "hospital" and org:
+        amb_qs = amb_qs.filter(hospital=org)
+    elif u.role == "police":
+        amb_qs = amb_qs.filter(alert__accident__in=accs).distinct()
+    elif u.role == "ambulance":
+        amb = _my_ambulance(u)
+        amb_qs = amb_qs.filter(pk=amb.pk) if amb else amb_qs.none()
     out = {
         "accidents": [{"id": a.id, "accident_id": a.accident_id, "latitude": a.latitude,
                        "longitude": a.longitude, "severity": a.severity, "status": a.status,
@@ -234,6 +245,7 @@ def map_data(request):
         "hospitals": [org_json(h, "hospital") for h in _hospitals().filter(is_active=True)],
         "police": [org_json(p, "police") for p in PoliceStation.objects.filter(is_active=True)],
         "cameras": [camera_json(c) for c in Camera.objects.filter(is_active=True)] if u.role == "admin" else [],
+        "ambulances": [_amb_json(a) for a in amb_qs],
         "me": {"kind": u.role, "id": org.id} if org else None,
     }
     return Response(out)
@@ -407,6 +419,10 @@ def _alert_respond(request, pk):
     if action == "accept" and s == "pending":
         al.status = "accepted"
         msg = f"{who} accepted the incident"
+        if al.kind == "hospital" and d.get("reserve_bed"):
+            if Hospital.objects.filter(pk=al.hospital_id, available_beds__gt=0).update(
+                    available_beds=F("available_beds") - 1):
+                msg += " (1 bed reserved)"
     elif action == "reject" and s == "pending":
         reason = (d.get("reason") or "").strip()
         if not reason:
@@ -446,6 +462,10 @@ def _alert_respond(request, pk):
             Ambulance.objects.filter(pk=al.ambulance_id).update(status="available")
     else:
         return err("That action isn't available for the current status.")
+    notes = (d.get("notes") or "").strip()[:1000]
+    if notes:
+        al.notes = notes
+        msg = f"{msg} — {notes[:120]}"
     al.save()
     services.add_event(acc, msg, who)
     if action == "reject":
@@ -606,7 +626,27 @@ def hospital_me(request):
 def _amb_json(a):
     return {"id": a.id, "hospital": a.hospital.name, "vehicle_number": a.vehicle_number,
             "driver_name": a.driver_name, "driver_phone": a.driver_phone, "status": a.status,
-            "account": a.account.username if a.account_id else ""}
+            "account": a.account.username if a.account_id else "",
+            "latitude": a.latitude, "longitude": a.longitude,
+            "location_updated_at": a.location_updated_at.isoformat() if a.location_updated_at else None}
+
+
+@api_view(["POST"])
+def ambulance_location(request):
+    """Update live GPS coordinates for the signed-in ambulance unit."""
+    if request.user.role != "ambulance":
+        return err("Ambulance access required.", 403)
+    amb = _my_ambulance(request.user)
+    if not amb:
+        return err("No ambulance is linked to this account.", 404)
+    try:
+        amb.latitude = _coord(request.data.get("latitude"), "Latitude", 90)
+        amb.longitude = _coord(request.data.get("longitude"), "Longitude", 180)
+    except ValueError as e:
+        return err(str(e))
+    amb.location_updated_at = timezone.now()
+    amb.save(update_fields=["latitude", "longitude", "location_updated_at"])
+    return Response(_amb_json(amb))
 
 
 def _resolve_ambulance_account(name, instance=None):
@@ -906,6 +946,49 @@ def camera_heartbeat(request):
     cam.last_seen = timezone.now()
     cam.save(update_fields=["last_seen"])
     return Response({"ok": True, "camera_id": cam.camera_id, "last_seen": cam.last_seen.isoformat()})
+
+
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def public_report(request):
+    """Public SOS / eyewitness accident report; always requires admin verification before alerting."""
+    ip = (request.META.get("HTTP_X_FORWARDED_FOR") or "").split(",")[0].strip() or request.META.get("REMOTE_ADDR", "")
+    rkey = f"sos-rate:{ip}"
+    cache.add(rkey, 0, 60)
+    try:
+        if cache.incr(rkey) > 5:
+            return err("Too many reports. Please wait a minute before trying again.", 429)
+    except ValueError:
+        cache.set(rkey, 1, 60)
+    d = request.data
+    try:
+        lat = _coord(d.get("latitude"), "Latitude", 90)
+        lng = _coord(d.get("longitude"), "Longitude", 180)
+        people = max(0, int(d.get("people_count") or 0))
+    except (TypeError, ValueError) as e:
+        return err(str(e) or "Valid coordinates and people count are required.")
+    snapshot = request.FILES.get("snapshot")
+    problem = check_upload(snapshot, "snapshot")
+    if problem:
+        return err(problem)
+    sev = d.get("severity") if d.get("severity") in ("low", "medium", "high") else "medium"
+    reporter = (str(d.get("reporter_name") or "").strip() or "Citizen")[:80]
+    phone = str(d.get("reporter_phone") or "").strip()[:20]
+    desc = str(d.get("description") or "").strip()[:200]
+    a = Accident.objects.create(
+        latitude=lat, longitude=lng,
+        location=str(d.get("location") or "")[:255],
+        accident_type=str(d.get("accident_type") or "Public SOS report")[:60],
+        confidence=0.5, severity=sev,
+        vehicles=str(d.get("vehicles") or "")[:200],
+        people_count=people, snapshot=snapshot, status="verification_pending",
+    )
+    msg = f"Public SOS report submitted by {reporter}" + (f" ({phone})" if phone else "") + (f": {desc}" if desc else "")
+    services.add_event(a, msg, reporter)
+    services.notify_admins(f"Verify SOS {a.accident_id}",
+                           f"{a.location or 'Reported location'} · awaiting admin verification.", a)
+    return Response({"accident_id": a.accident_id, "status": a.status}, status=201)
 
 
 @api_view(["POST"])

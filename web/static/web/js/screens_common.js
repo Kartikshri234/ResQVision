@@ -49,7 +49,10 @@
         ${SC.ui.field({ label: 'Password', name: 'password', type: 'password', required: true, autocomplete: 'current-password', placeholder: 'Your password' })}
         <div class="row between mb8"><a data-go="/forgot" class="small bold">Forgot password?</a></div>
         <button class="btn mt8" type="submit">Sign in</button></form>
-      <p class="center tiny muted mt24">Accounts are issued by your system administrator.</p>`),
+      <div class="mt16" style="padding-top:14px;border-top:1px solid var(--line)">
+        <a class="btn light" data-go="/report">${icon('alert', 'sm')} Report a road accident (SOS)</a>
+      </div>
+      <p class="center tiny muted mt16">Accounts are issued by your system administrator.</p>`),
   });
   SC.forms.login = (form) => SC.run(form.querySelector('button[type=submit]'), async () => {
     const d = SC.formData(form);
@@ -57,6 +60,58 @@
     SC.setSession(user);
     SC.afterLogin();
     SC.go(SC.homeFor());
+  });
+
+  /* 3a. Public SOS accident report */
+  SC.route('/report', {
+    public: true, chrome: false,
+    render: async () => authWrap(`<a data-go="/login" class="row small bold">${icon('back', 'sm')} Back to sign in</a>
+      <h2 class="mt16">Report a Road Accident</h2>
+      <p class="muted small mt8">Reports go directly to the administrator verification queue before emergency dispatch.</p>
+      <form data-form="sos-report" class="mt16">
+        ${SC.ui.field({ label: 'Location / Landmark', name: 'location', required: true, placeholder: 'e.g. Ring Road near AIIMS flyover' })}
+        <div class="btnrow mb8"><button type="button" class="btn sm light" data-act="sos-gps">${icon('pin', 'sm')} Use my GPS location</button></div>
+        <div class="grid2">
+          ${SC.ui.field({ label: 'Latitude', name: 'latitude', type: 'number', step: 'any', required: true, placeholder: '28.6139' })}
+          ${SC.ui.field({ label: 'Longitude', name: 'longitude', type: 'number', step: 'any', required: true, placeholder: '77.2090' })}
+        </div>
+        <div class="grid2">
+          ${SC.ui.field({ label: 'Severity', name: 'severity', type: 'select', value: 'high', options: [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']] })}
+          ${SC.ui.field({ label: 'People involved', name: 'people_count', type: 'number', min: 0, value: 1 })}
+        </div>
+        ${SC.ui.field({ label: 'Accident type', name: 'accident_type', placeholder: 'e.g. Car collision' })}
+        ${SC.ui.field({ label: 'Vehicles', name: 'vehicles', placeholder: 'e.g. Car, Motorcycle' })}
+        <div class="grid2">
+          ${SC.ui.field({ label: 'Your name (optional)', name: 'reporter_name', placeholder: 'Citizen' })}
+          ${SC.ui.field({ label: 'Phone (optional)', name: 'reporter_phone', type: 'tel' })}
+        </div>
+        ${SC.ui.field({ label: 'Details (optional)', name: 'description', type: 'textarea', placeholder: 'What happened?' })}
+        <label class="fld">Photo evidence (optional)<input type="file" name="snapshot" accept="image/jpeg,image/png,image/webp"></label>
+        <button class="btn red mt8" type="submit">${icon('alert', 'sm')} Submit SOS report</button>
+      </form>`),
+  });
+  SC.actions['sos-gps'] = (el) => {
+    if (!navigator.geolocation) { SC.toast('Geolocation is not supported in this browser.', 'error'); return; }
+    el.disabled = true;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const f = document.querySelector('form[data-form="sos-report"]');
+        if (f) {
+          f.latitude.value = pos.coords.latitude.toFixed(6);
+          f.longitude.value = pos.coords.longitude.toFixed(6);
+        }
+        SC.toast('Location captured', 'success');
+        el.disabled = false;
+      },
+      () => { SC.toast('Could not get GPS location. Enter coordinates manually.', 'error'); el.disabled = false; },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+  SC.forms['sos-report'] = (form) => SC.run(form.querySelector('button[type=submit]'), async () => {
+    const fd = new FormData(form);
+    const res = await SC.api('/report/', { method: 'POST', form: fd, auth: false });
+    SC.toast(`Report ${res.accident_id} submitted for verification`, 'success', 7000);
+    SC.go('/login');
   });
 
   /* 5. Forgot password -> 6. OTP -> reset */
@@ -152,12 +207,19 @@
   SC.route('/settings', {
     title: 'Preferences', back: '/profile', tab: '/profile',
     render: async () => {
-      const row = (key, label, sub) => `<div class="row between" style="padding:12px 0;border-bottom:1px solid var(--line)"><div><div class="bold">${label}</div><div class="small muted">${sub}</div></div><label class="switch"><input type="checkbox" data-pref="${key}" ${SC.store.get(key, true) !== false ? 'checked' : ''}><span></span></label></div>`;
-      return `<div class="card">${row('sound', 'Alert sound', 'Play a tone when a new emergency alert arrives')}${row('live', 'Auto-refresh', 'Keep lists and dashboards updated every few seconds')}</div>
+      const row = (key, label, sub, def) => `<div class="row between" style="padding:12px 0;border-bottom:1px solid var(--line)"><div><div class="bold">${label}</div><div class="small muted">${sub}</div></div><label class="switch"><input type="checkbox" data-pref="${key}" ${SC.store.get(key, def) ? 'checked' : ''}><span></span></label></div>`;
+      return `<div class="card">${row('sound', 'Alert sound', 'Play a tone when a new emergency alert arrives', true)}${row('live', 'Auto-refresh', 'Keep lists and dashboards updated every few seconds', true)}${row('desktop_notif', 'Desktop notifications', 'Show OS browser notifications for incoming emergency alerts', false)}</div>
         <div class="card mt16"><h3>About</h3><p class="small muted mt8">ResQVision &middot; AI-based road accident detection and emergency response. AI severity values are estimates, not confirmed medical assessments.</p>
         ${SC.state.user.role === 'admin' ? `<a class="btn light mt12" href="/admin/" target="_blank">Open Django admin</a>` : ''}</div>`;
     },
-    mount: (el) => el.querySelectorAll('[data-pref]').forEach((c) => (c.onchange = () => { SC.store.set(c.dataset.pref, c.checked); SC.toast('Preference saved', 'success'); })),
+    mount: (el) => el.querySelectorAll('[data-pref]').forEach((c) => (c.onchange = async () => {
+      if (c.dataset.pref === 'desktop_notif' && c.checked && 'Notification' in window && Notification.permission !== 'granted') {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') { c.checked = false; SC.toast('Browser notification permission was denied.', 'error'); return; }
+      }
+      SC.store.set(c.dataset.pref, c.checked);
+      SC.toast('Preference saved', 'success');
+    })),
   });
 
   /* 9. Notifications */

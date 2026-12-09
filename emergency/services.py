@@ -7,6 +7,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
+from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 
@@ -45,6 +46,12 @@ def add_event(accident, message, actor="System", when=None):
 def notify(user, title, message, accident=None):
     if user:
         Notification.objects.create(user=user, title=title[:150], message=message[:255], accident=accident)
+        if (user.email and title.startswith("🚨")
+                and settings.EMAIL_BACKEND != "django.core.mail.backends.console.EmailBackend"):
+            try:
+                send_mail(title[:150], message, None, [user.email], fail_silently=True)
+            except Exception:
+                pass
 
 
 def notify_admins(title, message, accident=None):

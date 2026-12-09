@@ -29,5 +29,5 @@ class SecurityHeadersMiddleware:
         if getattr(settings, "CSP_ENABLED", True) and "Content-Security-Policy" not in response:
             response["Content-Security-Policy"] = getattr(settings, "CONTENT_SECURITY_POLICY", DEFAULT_CSP)
         if "Permissions-Policy" not in response:
-            response["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
+            response["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(self), payment=()"
         return response

@@ -87,7 +87,8 @@
         let avail = '';
         if (role === 'hospital') {
           const h = await SC.get('/hospital/me/');
-          avail = `<div class="card flat mt12 small">${icon('bed', 'sm')} Availability check: <b>${h.available_beds}/${h.total_beds}</b> beds free &middot; ${h.ambulances_available} ambulance(s) ready &middot; emergency intake ${h.accepting_emergencies ? '<b style="color:var(--green)">open</b>' : '<b style="color:var(--red)">closed</b>'}</div>`;
+          avail = `<div class="card flat mt12 small">${icon('bed', 'sm')} Availability check: <b>${h.available_beds}/${h.total_beds}</b> beds free &middot; ${h.ambulances_available} ambulance(s) ready &middot; emergency intake ${h.accepting_emergencies ? '<b style="color:var(--green)">open</b>' : '<b style="color:var(--red)">closed</b>'}
+            ${h.available_beds > 0 ? '<label class="fld check mt8" style="margin-bottom:0"><input type="checkbox" id="reserve-bed"> Reserve 1 bed on accept</label>' : ''}</div>`;
         }
         body = `${avail}<div class="btnrow mt12"><button class="btn green" data-act="accept-alert" data-id="${al.id}">Accept</button><button class="btn light" data-act="reject-alert" data-id="${al.id}">Reject</button></div>`;
       } else if (al.status === 'accepted') {
@@ -105,11 +106,11 @@
             <button class="btn green mt12" data-act="dispatch-amb" data-id="${al.id}" data-free="${free.length}">${icon('zap')} ${free.length ? 'Dispatch selected ambulance' : 'Dispatch emergency staff'}</button>`;
         }
       } else if (al.status === 'dispatched') {
-        body = `<button class="btn mt12" data-act="set-state" data-id="${al.id}" data-action="arrive">${icon('pin')} Mark: reached the location</button>`;
+        body = `<label class="fld mt12">Field / triage notes (optional)<input id="resp-notes" maxlength="500" placeholder="e.g. ETA 5 mins, trauma bay ready" value="${esc(al.notes || '')}"></label><button class="btn" data-act="set-state" data-id="${al.id}" data-action="arrive">${icon('pin')} Mark: reached the location</button>`;
       } else if (al.status === 'arrived') {
-        body = `<button class="btn green mt12" data-act="set-state" data-id="${al.id}" data-action="resolve">${icon('check')} ${role === 'police' ? 'Resolve incident' : 'Mark emergency completed'}</button>`;
+        body = `<label class="fld mt12">Field / triage notes (optional)<input id="resp-notes" maxlength="500" placeholder="e.g. Victim transferred to ICU" value="${esc(al.notes || '')}"></label><button class="btn green" data-act="set-state" data-id="${al.id}" data-action="resolve">${icon('check')} ${role === 'police' ? 'Resolve incident' : 'Mark emergency completed'}</button>`;
       } else if (al.status === 'resolved') {
-        body = `<div class="card mt12 center" style="background:var(--green-bg)"><b style="color:#047857">${icon('check')} Response completed</b></div>`;
+        body = `<div class="card mt12 center" style="background:var(--green-bg)"><b style="color:#047857">${icon('check')} Response completed</b>${al.notes ? `<div class="small muted mt8">${esc(al.notes)}</div>` : ''}</div>`;
       } else {
         body = `<div class="card mt12 small muted">You rejected this alert: ${esc(al.reject_reason)}</div>`;
       }
@@ -137,7 +138,13 @@
     await SC.respond(el.dataset.id, body);
     SC.toast('Dispatched', 'success'); SC.render();
   });
-  SC.actions['set-state'] = (el) => SC.run(el, async () => { await SC.respond(el.dataset.id, { action: el.dataset.action }); SC.toast('Status updated', 'success'); SC.render(); });
+  SC.actions['set-state'] = (el) => SC.run(el, async () => {
+    const notesEl = document.getElementById('resp-notes');
+    const body = { action: el.dataset.action };
+    if (notesEl && notesEl.value.trim()) body.notes = notesEl.value.trim();
+    await SC.respond(el.dataset.id, body);
+    SC.toast('Status updated', 'success'); SC.render();
+  });
 
   /* 27. Ambulance management */
   const AMB_STATUS = [['available', 'Available'], ['maintenance', 'Under maintenance'], ['dispatched', 'On mission (busy)']];
@@ -233,10 +240,25 @@
             : '';
         return `<div>${SC.ui.accCard(a)}<div class="btnrow mt8">${btn}<a class="btn sm light" target="_blank" rel="noopener" href="${SC.gmapsLink(a.latitude, a.longitude)}">${icon('nav', 'sm')} Route</a></div></div>`;
       };
-      return `<div class="hero"><div class="row between wrap"><div><div class="small muted">${esc(amb.hospital)}</div><h2>${esc(amb.vehicle_number)}</h2><p class="small muted mt8">${esc(amb.driver_name || SC.state.user.full_name)}</p></div>${ambBadge(amb.status)}</div></div>
+      return `<div class="hero"><div class="row between wrap"><div><div class="small muted">${esc(amb.hospital)}</div><h2>${esc(amb.vehicle_number)}</h2><p class="small muted mt8">${esc(amb.driver_name || SC.state.user.full_name)}</p></div><div class="row wrap" style="gap:8px"><button type="button" class="btn sm" style="background:rgba(255,255,255,.18)" data-act="amb-gps">${icon('pin', 'sm')} Update GPS</button>${ambBadge(amb.status)}</div></div>${amb.location_updated_at ? `<div class="tiny mt8" style="color:rgba(255,255,255,.8)">Last GPS: ${amb.latitude.toFixed(4)}, ${amb.longitude.toFixed(4)} (${SC.fmt.ago(amb.location_updated_at)})</div>` : ''}</div>
         <div class="grid2 mt12">${SC.ui.tile(d.active.length, 'Active missions', 'zap', d.active.length ? 'red' : '')}${SC.ui.tile(d.history.length, 'Completed', 'check', 'green')}</div>
         ${SC.ui.section('Active dispatch')}<div class="list">${d.active.length ? d.active.map(missionCard).join('') : SC.ui.empty('Standby', 'No active dispatch assigned to this vehicle.', 'truck')}</div>
         ${d.history.length ? `${SC.ui.section('Recent missions')}<div class="list">${d.history.slice(0, 10).map((a) => SC.ui.accCard(a)).join('')}</div>` : ''}`;
     },
   });
+  SC.actions['amb-gps'] = (el) => {
+    if (!navigator.geolocation) { SC.toast('Geolocation is not supported in this browser.', 'error'); return; }
+    el.disabled = true;
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          await SC.post('/ambulance/location/', { latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+          SC.toast('Live GPS updated', 'success');
+          SC.render();
+        } catch (e) { SC.toast(e.message, 'error'); el.disabled = false; }
+      },
+      () => { SC.toast('Location permission denied or unavailable.', 'error'); el.disabled = false; },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
 })();

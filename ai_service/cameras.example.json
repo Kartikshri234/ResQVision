@@ -1,0 +1,16 @@
+[
+  {
+    "camera_id": "CAM-001",
+    "source": "sample_ito.mp4",
+    "stride": 2,
+    "threshold": 0.60,
+    "cooldown": 60
+  },
+  {
+    "camera_id": "CAM-002",
+    "source": "rtsp://user:pass@192.168.1.20/stream",
+    "stride": 2,
+    "threshold": 0.65,
+    "cooldown": 90
+  }
+]

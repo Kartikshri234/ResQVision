@@ -64,21 +64,58 @@ class FeatureWorkflowTests(TestCase):
         # Scoping: cannot see accidents not assigned to this ambulance.
         self.assertEqual(self.client.get(f"/api/accidents/{other_acc.pk}/").status_code, 404)
 
-        # Cannot reject/accept; can arrive and resolve.
+        # Cannot reject/accept; can arrive and resolve with field notes.
         self.assertEqual(
             self.client.post(f"/api/alerts/{al.pk}/respond/", {"action": "reject", "reason": "no"}, format="json").status_code,
             403,
         )
         self.assertEqual(
-            self.client.post(f"/api/alerts/{al.pk}/respond/", {"action": "arrive"}, format="json").status_code, 200
+            self.client.post(f"/api/alerts/{al.pk}/respond/", {"action": "arrive", "notes": "On scene"}, format="json").status_code, 200
         )
         self.assertEqual(
-            self.client.post(f"/api/alerts/{al.pk}/respond/", {"action": "resolve"}, format="json").status_code, 200
+            self.client.post(f"/api/alerts/{al.pk}/respond/", {"action": "resolve", "notes": "Patient transferred"}, format="json").status_code, 200
         )
         al.refresh_from_db()
         self.ambulance.refresh_from_db()
         self.assertEqual(al.status, "resolved")
+        self.assertEqual(al.notes, "Patient transferred")
         self.assertEqual(self.ambulance.status, "available")
+
+    def test_ambulance_gps_location_shows_on_map(self):
+        self.client.force_authenticate(self.amb_user)
+        res = self.client.post("/api/ambulance/location/", {"latitude": 28.615, "longitude": 77.215}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["latitude"], 28.615)
+        self.client.force_authenticate(self.admin)
+        m = self.client.get("/api/map/")
+        self.assertEqual(m.status_code, 200)
+        self.assertEqual(len(m.data["ambulances"]), 1)
+        self.assertEqual(m.data["ambulances"][0]["vehicle_number"], "DL-01-AMB-99")
+
+    def test_hospital_can_reserve_bed_on_accept(self):
+        acc = Accident.objects.create(latitude=28.61, longitude=77.21, location="Bed Road", status="alert_sent")
+        al = Alert.objects.create(accident=acc, kind="hospital", hospital=self.hospital, status="pending")
+        self.client.force_authenticate(self.hosp_user)
+        res = self.client.post(f"/api/alerts/{al.pk}/respond/", {"action": "accept", "reserve_bed": True}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.hospital.refresh_from_db()
+        self.assertEqual(self.hospital.available_beds, 9)
+
+    def test_public_sos_report_creates_verification_pending_incident(self):
+        res = self.client.post("/api/report/", {
+            "location": "Main Highway KM 4",
+            "latitude": 28.625,
+            "longitude": 77.225,
+            "severity": "high",
+            "people_count": 2,
+            "reporter_name": "Witness A",
+            "description": "Two cars collided",
+        }, format="json")
+        self.assertEqual(res.status_code, 201)
+        acc = Accident.objects.get(accident_id=res.data["accident_id"])
+        self.assertEqual(acc.status, "verification_pending")
+        self.assertEqual(acc.severity, "high")
+        self.assertTrue(acc.timeline.filter(actor="Witness A").exists())
 
     def test_hospital_can_link_ambulance_account_and_rejects_duplicate_link(self):
         self.client.force_authenticate(self.hosp_user)

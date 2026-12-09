@@ -42,6 +42,9 @@ class Ambulance(models.Model):
     driver_phone = models.CharField(max_length=20, blank=True)
     status = models.CharField(max_length=12, choices=STATUS, default="available")
     account = models.OneToOneField(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="ambulance_profile")
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
+    location_updated_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return self.vehicle_number
@@ -128,6 +131,7 @@ class Alert(models.Model):
     status = models.CharField(max_length=12, choices=STATUS, default="pending")
     reject_reason = models.CharField(max_length=255, blank=True)
     team_name = models.CharField(max_length=100, blank=True)
+    notes = models.TextField(blank=True)
     ambulance = models.ForeignKey(Ambulance, null=True, blank=True, on_delete=models.SET_NULL)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

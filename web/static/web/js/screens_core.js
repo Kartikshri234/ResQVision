@@ -28,7 +28,7 @@
       const alertRows = (kind) => {
         const list = alertsOf(a).filter((x) => x.kind === kind);
         if (!list.length) return `<div class="small muted">${a.alerts ? 'Not notified' : 'Handled by another organisation'}</div>`;
-        return list.map((x) => `<div class="row between small" style="padding:6px 0"><span>${esc(x.org)} <span class="muted">${Number(x.distance_km).toFixed(1)} km</span></span>${SC.ui.alertStatus(x.status)}</div>${x.reject_reason ? `<div class="tiny muted">Reason: ${esc(x.reject_reason)}</div>` : ''}${x.team_name ? `<div class="tiny muted">Team: ${esc(x.team_name)}</div>` : ''}${x.ambulance ? `<div class="tiny muted">Ambulance: ${esc(x.ambulance)}</div>` : ''}`).join('');
+        return list.map((x) => `<div class="row between small" style="padding:6px 0"><span>${esc(x.org)} <span class="muted">${Number(x.distance_km).toFixed(1)} km</span></span>${SC.ui.alertStatus(x.status)}</div>${x.reject_reason ? `<div class="tiny muted">Reason: ${esc(x.reject_reason)}</div>` : ''}${x.team_name ? `<div class="tiny muted">Team: ${esc(x.team_name)}</div>` : ''}${x.ambulance ? `<div class="tiny muted">Ambulance: ${esc(x.ambulance)}</div>` : ''}${x.notes ? `<div class="tiny muted">Notes: ${esc(x.notes)}</div>` : ''}`).join('');
       };
       let actions = '';
       if (u.role === 'admin') {
@@ -55,15 +55,25 @@
             ${actions}
             <div class="card"><div class="row between mb8"><b class="small">${icon('shield', 'sm')} Police</b>${SC.ui.alertStatus(a.police_status)}</div>${alertRows('police')}</div>
             <div class="card"><div class="row between mb8"><b class="small">${icon('hospital', 'sm')} Hospital</b>${SC.ui.alertStatus(a.hospital_status)}</div>${alertRows('hospital')}</div>
-            <a class="btn light" target="_blank" rel="noopener" href="${SC.gmapsLink(a.latitude, a.longitude)}">${icon('nav')} Route to accident (Google Maps)</a>
+            <div class="btnrow">
+              <a class="btn light" target="_blank" rel="noopener" href="${SC.gmapsLink(a.latitude, a.longitude)}">${icon('nav')} Route (Google Maps)</a>
+              <button type="button" class="btn ghost" data-act="print-page">${icon('download', 'sm')} Print / PDF</button>
+            </div>
           </div>
         </div>`;
     },
   });
+  SC.actions['print-page'] = () => window.print();
 
   /* Alert actions: every response goes through POST /alerts/<id>/respond/ */
   SC.respond = (alertId, body) => SC.post(`/alerts/${alertId}/respond/`, body);
-  SC.actions['accept-alert'] = (el) => SC.run(el, async () => { await SC.respond(el.dataset.id, { action: 'accept' }); SC.toast('Incident accepted', 'success'); SC.render(); });
+  SC.actions['accept-alert'] = (el) => SC.run(el, async () => {
+    const rb = document.getElementById('reserve-bed');
+    const body = { action: 'accept' };
+    if (rb && rb.checked) body.reserve_bed = true;
+    await SC.respond(el.dataset.id, body);
+    SC.toast('Incident accepted', 'success'); SC.render();
+  });
   SC.actions['reject-alert'] = (el) => {
     const id = el.dataset.id;
     SC.formModal({ title: 'Reject incident', submit: 'Reject incident', note: 'A reason is required so the next nearest service can be alerted.', fields: [{ label: 'Reason', name: 'reason', type: 'textarea', required: true, placeholder: 'e.g. No units available' }], onSubmit: async (d) => { await SC.respond(id, { action: 'reject', reason: d.reason }); SC.toast('Incident rejected'); SC.render(); } });
@@ -158,9 +168,10 @@
     render: async () => {
       const [m, active] = await Promise.all([SC.get('/map/'), SC.get('/accidents/?view=active')]);
       SC.state.mapAll = m;
-      return `<div class="chips" id="layers"><span class="chip active" data-layer="accidents">Accidents (${m.accidents.length})</span><span class="chip active" data-layer="hospitals">Hospitals (${m.hospitals.length})</span><span class="chip active" data-layer="police">Police (${m.police.length})</span>${m.cameras.length ? `<span class="chip" data-layer="cameras">Cameras (${m.cameras.length})</span>` : ''}</div>
+      const ambs = m.ambulances || [];
+      return `<div class="chips" id="layers"><span class="chip active" data-layer="accidents">Accidents (${m.accidents.length})</span><span class="chip active" data-layer="hospitals">Hospitals (${m.hospitals.length})</span><span class="chip active" data-layer="police">Police (${m.police.length})</span>${ambs.length ? `<span class="chip active" data-layer="ambulances">Ambulances (${ambs.length})</span>` : ''}${m.cameras.length ? `<span class="chip" data-layer="cameras">Cameras (${m.cameras.length})</span>` : ''}</div>
         <div class="map full" id="map"></div>
-        <div class="map-legend tiny muted mt8"><span><i style="background:#DC2626"></i>High</span><span><i style="background:#D97706"></i>Medium</span><span><i style="background:#059669"></i>Low / Hospital (H)</span><span><i style="background:#1D4ED8"></i>Police (P)</span>${m.cameras.length ? '<span><i style="background:#64748B"></i>Camera (C)</span>' : ''}</div>
+        <div class="map-legend tiny muted mt8"><span><i style="background:#DC2626"></i>High</span><span><i style="background:#D97706"></i>Medium</span><span><i style="background:#059669"></i>Low / Hospital (H)</span><span><i style="background:#1D4ED8"></i>Police (P)</span>${ambs.length ? '<span><i style="background:#0EA5E9"></i>Ambulance (A)</span>' : ''}${m.cameras.length ? '<span><i style="background:#64748B"></i>Camera (C)</span>' : ''}</div>
         ${SC.ui.section('Active incidents')}<div class="list">${active.length ? active.map((a) => SC.ui.accCard(a)).join('') : SC.ui.empty('No active incidents', 'Detected accidents will appear on the map.', 'map')}</div>`;
     },
     mount: (el) => {
@@ -168,14 +179,16 @@
       const map = SC.makeMap(el.querySelector('#map'), { markers: [], center: [28.6139, 77.2090] });
       if (!map) return;
       const mk = (m) => L.marker([m.lat, m.lng], { icon: L.divIcon({ className: '', html: `<div class="pin" style="background:${m.color}"><span>${m.glyph}</span></div>`, iconSize: [30, 30], iconAnchor: [15, 30], popupAnchor: [0, -28] }) }).bindPopup(m.popup);
+      const ambs = d.ambulances || [];
       const groups = {
         accidents: L.layerGroup(d.accidents.map((a) => mk(SC.accidentMarker(a)))),
         hospitals: L.layerGroup(d.hospitals.filter((h) => h.is_active).map((h) => mk({ lat: h.latitude, lng: h.longitude, color: '#059669', glyph: 'H', popup: `<b>${esc(h.name)}</b><br>${h.accepting_emergencies ? 'Accepting emergencies' : 'Not accepting emergencies'}` }))),
         police: L.layerGroup(d.police.filter((s) => s.is_active).map((s) => mk({ lat: s.latitude, lng: s.longitude, color: '#1D4ED8', glyph: 'P', popup: `<b>${esc(s.name)}</b><br>Police station` }))),
+        ambulances: L.layerGroup(ambs.map((a) => mk({ lat: a.latitude, lng: a.longitude, color: '#0EA5E9', glyph: 'A', popup: `<b>${esc(a.vehicle_number)}</b><br>${esc(a.hospital)} (${esc(a.status)})` }))),
         cameras: L.layerGroup(d.cameras.map((c) => mk({ lat: c.latitude, lng: c.longitude, color: '#64748B', glyph: 'C', popup: `<b>${esc(c.camera_id)}</b><br>${esc(c.name)}` }))),
       };
-      ['accidents', 'hospitals', 'police'].forEach((k) => groups[k].addTo(map));
-      const pts = [].concat(d.accidents.map((a) => [a.latitude, a.longitude]), d.hospitals.map((h) => [h.latitude, h.longitude]), d.police.map((s) => [s.latitude, s.longitude]));
+      ['accidents', 'hospitals', 'police', 'ambulances'].forEach((k) => groups[k].addTo(map));
+      const pts = [].concat(d.accidents.map((a) => [a.latitude, a.longitude]), d.hospitals.map((h) => [h.latitude, h.longitude]), d.police.map((s) => [s.latitude, s.longitude]), ambs.map((a) => [a.latitude, a.longitude]));
       if (pts.length) map.fitBounds(pts, { padding: [30, 30], maxZoom: 14 });
       el.querySelectorAll('[data-layer]').forEach((chip) => (chip.onclick = () => {
         const g = groups[chip.dataset.layer];

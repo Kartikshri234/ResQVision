@@ -402,6 +402,23 @@ def j_ambulance_field_completion(page, base, ids):
     assert Alert.objects.get(pk=ids["amb_alert"]).status == "resolved"
 
 
+def j_public_sos_report(page, base, ids):
+    from emergency.models import Accident
+    page.goto(base + "/#/login")
+    page.wait_for_selector('[data-go="/report"]')
+    page.click('[data-go="/report"]')
+    form = 'form[data-form="sos-report"]'
+    page.wait_for_selector(form)
+    page.fill(f"{form} input[name=location]", "SOS Junction")
+    page.fill(f"{form} input[name=latitude]", "12.975")
+    page.fill(f"{form} input[name=longitude]", "77.599")
+    clear_toasts(page)
+    page.click(f"{form} button[type=submit]")
+    page.wait_for_selector("#toasts .toast.success")
+    page.wait_for_selector('form[data-form="login"]')
+    assert Accident.objects.filter(location="SOS Junction", status="verification_pending").exists()
+
+
 JOURNEYS = [
     j_invalid_login,
     j_police_accept_and_logout,
@@ -416,6 +433,7 @@ JOURNEYS = [
     j_admin_hospital_crud,
     j_admin_settings_save,
     j_ambulance_field_completion,
+    j_public_sos_report,
 ]
 
 

@@ -23,7 +23,12 @@
       const fresh = r.items.filter((n) => n.id > lastNotif && !n.is_read);
       const newest = r.items.reduce((m, n) => Math.max(m, n.id), lastNotif);
       if (!firstEver && fresh.length) {
-        fresh.slice(0, 3).reverse().forEach((n) => SC.toast(n.title + (n.message ? ' - ' + n.message : ''), n.title.indexOf('🚨') === 0 ? 'alert' : '', 6000));
+        fresh.slice(0, 3).reverse().forEach((n) => {
+          SC.toast(n.title + (n.message ? ' - ' + n.message : ''), n.title.indexOf('🚨') === 0 ? 'alert' : '', 6000);
+          if (n.title.indexOf('🚨') === 0 && SC.store.get('desktop_notif', false) && 'Notification' in window && Notification.permission === 'granted') {
+            try { new Notification(n.title, { body: n.message || '' }); } catch (e) { /* ignore */ }
+          }
+        });
         if (fresh.length > 3) SC.toast('+' + (fresh.length - 3) + ' more notifications', '', 6000);
         SC.beep();
       }

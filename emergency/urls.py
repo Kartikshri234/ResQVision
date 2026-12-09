@@ -20,6 +20,7 @@ urlpatterns = [
     path("police-stations/<int:pk>/", v.police_item),
     path("hospital/me/", v.hospital_me),
     path("ambulance/me/", v.ambulance_me),
+    path("ambulance/location/", v.ambulance_location),
     path("ambulances/", v.ambulances),
     path("ambulances/<int:pk>/", v.ambulance_item),
     path("cameras/", v.cameras),
@@ -31,5 +32,6 @@ urlpatterns = [
     path("analytics/", v.analytics),
     path("settings/", v.system_settings),
     path("simulate/", v.simulate),
+    path("report/", v.public_report),
     path("ingest/", v.ingest),  # used by the AI detection service (X-API-Key header)
 ]

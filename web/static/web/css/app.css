@@ -881,3 +881,10 @@ label.fld { display: block; font-size: 13px; font-weight: 600; margin-bottom: 14
   .modal-bg { align-items: center; }
   .modal { max-width: 520px; border-radius: 18px; }
 }
+
+@media print {
+  #sidebar, #topbar, #bottomnav, #toasts, #modal-root, .chips, .btn, .btnrow, .fab { display: none !important; }
+  body, #app, #shell, #main, #screen { background: #fff !important; padding: 0 !important; margin: 0 !important; max-width: none !important; display: block !important; }
+  .detail-grid { display: block !important; }
+  .card { box-shadow: none !important; break-inside: avoid; margin-bottom: 12px; }
+}
