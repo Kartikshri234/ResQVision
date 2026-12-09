@@ -98,8 +98,11 @@ Optional environment variables:
 | --- | --- |
 | `DJANGO_SECRET_KEY` | Django signing and session key |
 | `DJANGO_DEBUG` | Debug mode; defaults to off (`0`). Only debug mode allows the dev key fallbacks and returns OTPs in API responses |
-| `ALLOWED_HOSTS` | Comma-separated hosts when debug is disabled |
+| `PUBLIC_URL` | Full deployed URL (e.g. `https://resqvision.example.com`); automatically populates `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` (`RENDER_EXTERNAL_HOSTNAME` and `RAILWAY_PUBLIC_DOMAIN` are also detected automatically) |
+| `ALLOWED_HOSTS` | Comma-separated hosts when debug is disabled (optional if `PUBLIC_URL` or a PaaS host is set) |
+| `CSRF_TRUSTED_ORIGINS` | Comma-separated trusted `https://...` origins (auto-populated from `PUBLIC_URL`) |
 | `AI_SERVICE_API_KEY` | Shared secret for `/api/ingest/` |
+| `DATABASE_URL` | PostgreSQL connection URL (standard on Render, Railway, Heroku) |
 | `DB_NAME` | PostgreSQL database name; enables PostgreSQL mode |
 | `DB_USER` | PostgreSQL user |
 | `DB_PASSWORD` | PostgreSQL password |
@@ -358,9 +361,18 @@ Before deployment:
   which checks that the signed-in user may see that accident.
 - Configure HTTPS, secure cookies, CSRF settings, media storage, backups, and
   appropriate file-upload limits.
-- Run `python manage.py collectstatic` and serve `/static/` from a web server. Keep `/media/` off the
+- Run `python manage.py collectstatic` (WhiteNoise serves `/static/` automatically via Gunicorn). Keep `/media/` off the
   public web server (the app serves evidence itself, after a permission check).
 - Run `python manage.py check --deploy` and apply migrations during release.
+
+### Deploying to PaaS (Render / Railway / Heroku)
+
+The repository includes `Procfile` (Gunicorn + `migrate` release step), `render.yaml` (Render Blueprint with managed PostgreSQL), WhiteNoise static file compression, and a `/health/` endpoint.
+
+1. Push the repo to GitHub and connect it to Render (via `render.yaml`), Railway, or Heroku.
+2. Set `DJANGO_DEBUG=0`, a 32+ char `DJANGO_SECRET_KEY`, a 16+ char `AI_SERVICE_API_KEY`, and `DATABASE_URL` (auto-provided by the platform's PostgreSQL add-on).
+3. To bind a custom domain or URL, set `PUBLIC_URL=https://your-domain.example.com` (Render/Railway default hostnames are already picked up automatically) and set `RESQVISION_API_URL` to the same URL for `ai_service/`.
+4. Create the initial super admin once the database is migrated: `python manage.py create_superadmin`.
 
 ## License
 

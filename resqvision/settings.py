@@ -1,11 +1,12 @@
 """ResQVision - Django settings.
 
 Secure by default: with no environment configuration the app runs with DEBUG off and refuses to
-start without a real secret key, explicit ALLOWED_HOSTS and a real AI service key. For local
-development put DJANGO_DEBUG=1 in .env (see .env.example).
+start without a real secret key, explicit ALLOWED_HOSTS (or PUBLIC_URL / PaaS host) and a real AI service key.
+For local development put DJANGO_DEBUG=1 in .env (see .env.example).
 """
 import os
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -42,6 +43,53 @@ def env_list(name, default=""):
     return [v.strip() for v in os.environ.get(name, default).split(",") if v.strip()]
 
 
+def _append_unique(items, value):
+    if value and value not in items:
+        items.append(value)
+
+
+def _derive_hosts_and_origins(hosts, origins):
+    """Add hostnames and origins from PUBLIC_URL / APP_URL and standard PaaS variables."""
+    for var in ("PUBLIC_URL", "APP_URL"):
+        raw = os.environ.get(var, "").strip()
+        if not raw:
+            continue
+        parsed = urlparse(raw if "://" in raw else f"https://{raw}")
+        if parsed.hostname:
+            _append_unique(hosts, parsed.hostname)
+        if parsed.scheme and parsed.netloc:
+            _append_unique(origins, f"{parsed.scheme}://{parsed.netloc}")
+    for var in ("RENDER_EXTERNAL_HOSTNAME", "RAILWAY_PUBLIC_DOMAIN"):
+        host = os.environ.get(var, "").strip()
+        if host:
+            _append_unique(hosts, host)
+            _append_unique(origins, f"https://{host}")
+    heroku_app = os.environ.get("HEROKU_APP_NAME", "").strip()
+    if heroku_app:
+        host = f"{heroku_app}.herokuapp.com"
+        _append_unique(hosts, host)
+        _append_unique(origins, f"https://{host}")
+
+
+def _postgres_from_url(raw_url):
+    parsed = urlparse(raw_url)
+    if parsed.scheme not in ("postgres", "postgresql"):
+        raise ImproperlyConfigured(f"Unsupported DATABASE_URL scheme {parsed.scheme!r}; expected postgres/postgresql.")
+    query = parse_qs(parsed.query)
+    sslmode = os.environ.get("DB_SSLMODE") or (query.get("sslmode") or [None])[0]
+    return {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": unquote(parsed.path.lstrip("/")),
+        "USER": unquote(parsed.username or ""),
+        "PASSWORD": unquote(parsed.password or ""),
+        "HOST": parsed.hostname or "localhost",
+        "PORT": str(parsed.port or 5432),
+        "CONN_MAX_AGE": env_int("DB_CONN_MAX_AGE", 60),
+        "CONN_HEALTH_CHECKS": True,
+        "OPTIONS": {"sslmode": sslmode} if sslmode else {},
+    }
+
+
 # ---------------------------------------------------------------- Core / security
 DEBUG = env_bool("DJANGO_DEBUG", False)
 
@@ -53,6 +101,8 @@ _PLACEHOLDER_AI_KEYS = {"", "change-me", _DEV_AI_KEY}
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 AI_SERVICE_API_KEY = os.environ.get("AI_SERVICE_API_KEY", "")
 ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]" if DEBUG else "")
+CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
+_derive_hosts_and_origins(ALLOWED_HOSTS, CSRF_TRUSTED_ORIGINS)
 
 if DEBUG:
     # Convenience fallbacks, only ever used in development.
@@ -71,11 +121,8 @@ else:
         )
     if not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS:
         raise ImproperlyConfigured(
-            "ALLOWED_HOSTS must list the real host names (comma separated, no '*') "
-            "when DJANGO_DEBUG is off."
+            "Set PUBLIC_URL or ALLOWED_HOSTS (comma separated, no '*') when DJANGO_DEBUG is off."
         )
-
-CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
 
 # The single-page frontend reads the CSRF cookie from JavaScript, so CSRF_COOKIE_HTTPONLY stays False.
 SESSION_COOKIE_HTTPONLY = True
@@ -93,15 +140,15 @@ X_FRAME_OPTIONS = "DENY"
 
 if not DEBUG:
     SECURE_SSL_REDIRECT = env_bool("SECURE_SSL_REDIRECT", True)
+    SECURE_REDIRECT_EXEMPT = [r"^health/$"]
     SECURE_HSTS_SECONDS = env_int("SECURE_HSTS_SECONDS", 31536000)
     SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool("SECURE_HSTS_INCLUDE_SUBDOMAINS", True)
     # Preload is a long-lived commitment, so it is opt-in (SECURE_HSTS_PRELOAD=1).
     SECURE_HSTS_PRELOAD = env_bool("SECURE_HSTS_PRELOAD", False)
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    # Set USE_X_FORWARDED_PROTO=1 ONLY when a trusted reverse proxy terminates TLS and sets this header;
-    # otherwise SECURE_SSL_REDIRECT would redirect forever.
-    if env_bool("USE_X_FORWARDED_PROTO", False):
+    # PaaS routers (Render, Railway, Heroku) terminate TLS and send X-Forwarded-Proto: https.
+    if env_bool("USE_X_FORWARDED_PROTO", True):
         SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 INSTALLED_APPS = [
@@ -119,6 +166,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "resqvision.middleware.SecurityHeadersMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -152,8 +200,10 @@ WSGI_APPLICATION = "resqvision.wsgi.application"
 # SQLite by default so the project runs out of the box (SQLITE_PATH overrides the file, used by the
 # browser tests so they never touch the shared demo database). Keep the database OUTSIDE OneDrive/Dropbox:
 # cloud sync can lock or duplicate a live SQLite file and corrupt it (e.g. SQLITE_PATH=C:\resqvision\db.sqlite3).
-# PostgreSQL is used automatically when DB_NAME is set (plus DB_USER, DB_PASSWORD, DB_HOST, DB_PORT).
-if os.environ.get("DB_NAME"):
+# PostgreSQL is used automatically when DATABASE_URL or DB_NAME is set.
+if os.environ.get("DATABASE_URL"):
+    DATABASES = {"default": _postgres_from_url(os.environ["DATABASE_URL"])}
+elif os.environ.get("DB_NAME"):
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
@@ -189,6 +239,10 @@ USE_TZ = True
 
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
+}
 MEDIA_URL = "/media/"
 MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT") or BASE_DIR / "media")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -201,6 +255,7 @@ MAX_VIDEO_BYTES = env_int("MAX_VIDEO_BYTES", 100 * 1024 * 1024)
 
 LOGIN_URL = "/"
 
+_IN_PAAS = any(os.environ.get(k) for k in ("RENDER", "RAILWAY_ENVIRONMENT", "DYNO"))
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
@@ -214,10 +269,9 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "resqvision.exceptions.api_exception_handler",
     # Brute-force protection for sign-in and the one-time-code password reset (per client IP).
     # How many reverse proxies sit in front of Django. 0 = none: the client address is the socket address and a
-    # spoofed X-Forwarded-For header cannot be used to dodge the throttles. Behind nginx/a load balancer set
-    # NUM_PROXIES=1 (otherwise every user shares the proxy's address and the login limit locks everybody out).
-    # Throttle counters live in Django's cache: use a shared cache (Redis/Memcached) when running several workers.
-    "NUM_PROXIES": env_int("NUM_PROXIES", 0),
+    # spoofed X-Forwarded-For header cannot be used to dodge the throttles. Behind nginx / PaaS proxy set
+    # NUM_PROXIES=1 (auto-enabled when RENDER / RAILWAY_ENVIRONMENT / DYNO is set).
+    "NUM_PROXIES": env_int("NUM_PROXIES", 1 if _IN_PAAS else 0),
     "DEFAULT_THROTTLE_RATES": {
         "login": os.environ.get("THROTTLE_LOGIN", "20/min"),
         "otp": os.environ.get("THROTTLE_OTP", "10/min"),
