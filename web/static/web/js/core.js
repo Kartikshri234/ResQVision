@@ -207,7 +207,7 @@
     SC.clearTimers();
     if (!silent) SC.api('/auth/logout/', { method: 'POST', body: {} }).catch(() => {});
     SC.state.user = null; SC.state.unread = 0;
-    if (!silent) SC.toast('Signed out');
+    if (!silent) SC.toast('Signed out successfully.', 'success');
     SC.go('/login');
   };
   SC.loadUser = async () => {
@@ -391,7 +391,10 @@
   SC.actions.reload = () => SC.render();
   SC.actions['close-modal'] = () => SC.closeModal();
   SC.actions['modal-bg'] = (el, e) => { if (e.target === el) SC.closeModal(); };
-  SC.actions.logout = () => SC.confirm('Sign out', 'Are you sure you want to sign out of ResQVision?', 'Sign out', () => SC.logout(), true);
+  SC.actions.logout = (el, e) => {
+    if (e) e.preventDefault();
+    SC.confirm('Sign out', 'Are you sure you want to sign out of ResQVision?', 'Sign out', () => SC.logout(), true);
+  };
   SC.actions['toggle-pw'] = (el) => {
     const inp = el.parentElement.querySelector('input');
     if (!inp) return;

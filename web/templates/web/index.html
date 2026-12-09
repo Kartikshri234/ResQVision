@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0F3A75">
   <title>ResQVision - Road Accident Detection &amp; Response</title>
   <link rel="stylesheet" href="{% static 'web/vendor/leaflet/leaflet.css' %}">
-  <link rel="stylesheet" href="{% static 'web/css/app.css' %}">
+  <link rel="stylesheet" href="{% static 'web/css/app.css' %}?v=3">
 </head>
 <body>
   <div id="app">
@@ -24,11 +24,11 @@
 
   <script>window.RV_CONFIG = { demo: {{ demo|yesno:"true,false" }} };</script>
   <script src="{% static 'web/vendor/leaflet/leaflet.js' %}"></script>
-  <script src="{% static 'web/js/core.js' %}"></script>
-  <script src="{% static 'web/js/screens_common.js' %}"></script>
-  <script src="{% static 'web/js/screens_core.js' %}"></script>
-  <script src="{% static 'web/js/screens_admin.js' %}"></script>
-  <script src="{% static 'web/js/screens_responder.js' %}"></script>
-  <script src="{% static 'web/js/app.js' %}"></script>
+  <script src="{% static 'web/js/core.js' %}?v=3"></script>
+  <script src="{% static 'web/js/screens_common.js' %}?v=3"></script>
+  <script src="{% static 'web/js/screens_core.js' %}?v=3"></script>
+  <script src="{% static 'web/js/screens_admin.js' %}?v=3"></script>
+  <script src="{% static 'web/js/screens_responder.js' %}?v=3"></script>
+  <script src="{% static 'web/js/app.js' %}?v=3"></script>
 </body>
 </html>
