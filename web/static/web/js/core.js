@@ -141,7 +141,7 @@
     if (mount) mount(m);
     return m;
   };
-  SC.formModal = ({ title, fields, values, submit, onSubmit, note }) => {
+  SC.formModal = ({ title, fields, values, submit, onSubmit, note, mount }) => {
     values = values || {};
     const html = `<form data-form="__modal">${note ? `<p class="small muted mb8">${esc(note)}</p>` : ''}${fields.map((f) => SC.ui.field({ ...f, value: values[f.name] })).join('')}<button class="btn" type="submit">${esc(submit || 'Save')}</button></form>`;
     SC.modal(title, html, (m) => {
@@ -150,6 +150,7 @@
         btn.disabled = true;
         try { await onSubmit(SC.formData(form)); SC.closeModal(); } catch (e) { SC.toast(e.message, 'error'); btn.disabled = false; }
       };
+      if (mount) mount(m);
       const first = m.querySelector('input,select,textarea'); if (first && first.type !== 'checkbox') first.focus();
     });
   };
@@ -360,6 +361,7 @@
     if (!def.public && !user) return SC.go('/login');
     if (def.roles && !def.roles.includes(user.role)) return SC.go(SC.homeFor());
     const token = ++SC.state.token;
+    SC.state.navDepth = (SC.state.navDepth || 0) + 1;
     SC.state.def = def; SC.state.params = params; SC.state.query = q;
     const screen = document.getElementById('screen');
     chrome(def, params);
@@ -387,7 +389,7 @@
   };
 
   /* ---------- global event delegation ---------- */
-  SC.actions.back = (el) => { if (history.length > 1) history.back(); else SC.go(el.dataset.fallback || SC.homeFor()); };
+  SC.actions.back = (el) => { if ((SC.state.navDepth || 0) > 1 && history.length > 1) history.back(); else SC.go(el.dataset.fallback || SC.homeFor()); };
   SC.actions.reload = () => SC.render();
   SC.actions['close-modal'] = () => SC.closeModal();
   SC.actions['modal-bg'] = (el, e) => { if (e.target === el) SC.closeModal(); };

@@ -12,4 +12,7 @@ def health(request):
 @ensure_csrf_cookie
 def index(request):
     """Serves the single-page HTML/CSS/JS application (and sets the CSRF cookie the API calls need)."""
-    return render(request, "web/index.html", {"demo": settings.DEBUG})
+    return render(request, "web/index.html", {
+        "demo": settings.DEBUG,
+        "auth": request.user.is_authenticated,
+    })

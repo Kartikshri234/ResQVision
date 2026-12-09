@@ -28,31 +28,39 @@
     },
   });
 
-  /* Alert list screens (19, 20, 23 police | 25, 26, 29 hospital) with quick client-side search & severity filter */
+  /* Alert list screens (19, 20, 23 police | 25, 26, 29 hospital) with instant search & severity filter */
   SC.state.listFilter = {};
+  const listFiltered = (cfg, list) => {
+    const f = SC.state.listFilter[cfg.path] || { q: '', severity: '' };
+    const q = f.q.trim().toLowerCase();
+    const shown = list.filter((a) => (!f.severity || a.severity === f.severity)
+      && (!q || `${a.accident_id} ${a.location} ${a.accident_type}`.toLowerCase().includes(q)));
+    const card = cfg.group === 'new' ? withQuick : (a) => SC.ui.accCard(a);
+    return shown.length
+      ? shown.map(card).join('')
+      : SC.ui.empty(q || f.severity ? 'No matching alerts' : cfg.empty[0], q || f.severity ? 'Clear filters to see all items.' : cfg.empty[1], cfg.icon);
+  };
   const listScreen = (cfg) => SC.route(cfg.path, {
     title: cfg.title, tab: cfg.tab, roles: cfg.roles, live: cfg.group === 'history' ? 0 : 6000,
     render: async () => {
       const f = SC.state.listFilter[cfg.path] || { q: '', severity: '' };
       const list = await SC.get('/accidents/?view=' + cfg.group);
-      const q = f.q.trim().toLowerCase();
-      const shown = list.filter((a) => (!f.severity || a.severity === f.severity)
-        && (!q || `${a.accident_id} ${a.location} ${a.accident_type}`.toLowerCase().includes(q)));
-      const card = cfg.group === 'new' ? withQuick : (a) => SC.ui.accCard(a);
+      SC.state.listCache = list;
       return `${SC.ui.tabs(cfg.tabs, cfg.path)}
         <div class="toolbar">
           <div class="searchbox">${icon('search')}<input id="list-q" placeholder="Search ID, location, type..." value="${esc(f.q)}"></div>
           <div class="chips" style="padding:0">${[['', 'All'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']].map(([v, l]) => `<span class="chip ${f.severity === v ? 'active' : ''}" data-act="list-sev" data-path="${cfg.path}" data-val="${v}">${l}</span>`).join('')}</div>
         </div>
-        <div class="list">${shown.length ? shown.map(card).join('') : SC.ui.empty(q || f.severity ? 'No matching alerts' : cfg.empty[0], q || f.severity ? 'Clear filters to see all items.' : cfg.empty[1], cfg.icon)}</div>`;
+        <div class="list" id="resp-list">${listFiltered(cfg, list)}</div>`;
     },
     mount: (el) => {
       const inp = el.querySelector('#list-q');
-      if (!inp) return;
+      const listEl = el.querySelector('#resp-list');
+      if (!inp || !listEl) return;
       inp.oninput = () => {
         const prev = SC.state.listFilter[cfg.path] || { q: '', severity: '' };
         SC.state.listFilter[cfg.path] = { ...prev, q: inp.value };
-        SC.render().then(() => { const f = document.getElementById('list-q'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } });
+        listEl.innerHTML = listFiltered(cfg, SC.state.listCache || []);
       };
     },
   });

@@ -52,7 +52,9 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollNotifications(); });
 
   (async function boot() {
-    await SC.loadUser();
+    if (!window.RV_CONFIG || window.RV_CONFIG.auth !== false) {
+      await SC.loadUser();
+    }
     if (SC.state.user) SC.afterLogin();
     if (!location.hash || location.hash === '#') location.hash = '#/';
     SC.render();

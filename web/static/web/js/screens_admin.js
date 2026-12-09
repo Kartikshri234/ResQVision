@@ -4,9 +4,9 @@
   const ADMIN = ['admin'];
   const SERVICE_TABS = [['Hospitals', '/admin/hospitals'], ['Police', '/admin/police-stations'], ['Cameras', '/admin/cameras'], ['Users', '/admin/users']];
 
-  const bars = (values, labels) => {
+  const bars = (values, labels, cls) => {
     const max = Math.max(1, ...values);
-    return `<div class="bars">${values.map((v, i) => `<div class="b"><span>${v || ''}</span><i style="height:${Math.round((v / max) * 82)}%"></i><span>${esc(labels[i])}</span></div>`).join('')}</div>`;
+    return `<div class="bars ${cls || ''}">${values.map((v, i) => `<div class="b"><span>${v || ''}</span><i style="height:${Math.round((v / max) * 82)}%"></i><span>${esc(labels[i])}</span></div>`).join('')}</div>`;
   };
   const hbars = (items) => {
     const max = Math.max(1, ...items.map((i) => i.count));
@@ -132,30 +132,37 @@
   });
   SC.actions['acc-filter'] = (el) => { SC.state.accFilter[el.dataset.key] = el.dataset.val; if (location.hash.includes('?')) location.hash = '#/admin/accidents'; else SC.render(); };
 
-  /* 13-15. Services: generic CRUD screens with search + add toolbar */
+  /* 13-15. Services: generic CRUD screens with instant client-side search + add toolbar */
   SC.state.crudQ = {};
+  const crudFiltered = (cfg, items, deps) => {
+    const q = (SC.state.crudQ[cfg.path] || '').trim().toLowerCase();
+    const shown = q ? items.filter((i) => JSON.stringify(i).toLowerCase().includes(q)) : items;
+    return shown.length
+      ? shown.map((i) => cfg.card(i, deps)).join('')
+      : SC.ui.empty(q ? 'No matches' : 'Nothing here yet', q ? 'Try a different search term.' : 'Click "Add ' + cfg.noun + '" to create one.', cfg.icon);
+  };
   const crud = (cfg) => SC.route(cfg.path, {
     title: cfg.title, tab: '/admin/services', roles: ADMIN,
     render: async () => {
       const deps = cfg.deps ? await cfg.deps() : {};
       const items = await SC.get(cfg.endpoint);
       SC.state.crud = { cfg, items, deps };
-      const q = (SC.state.crudQ[cfg.path] || '').trim().toLowerCase();
-      const shown = q ? items.filter((i) => JSON.stringify(i).toLowerCase().includes(q)) : items;
       return `${SC.ui.tabs(SERVICE_TABS, cfg.path)}
         <div class="toolbar">
           <div class="searchbox">${icon('search')}<input id="crud-q" placeholder="Filter ${esc(cfg.searchHint || cfg.title.toLowerCase())}..." value="${esc(SC.state.crudQ[cfg.path] || '')}"></div>
           <button class="btn sm" data-act="crud-add">${icon('plus', 'sm')} Add ${esc(cfg.noun)}</button>
         </div>
-        <div class="list">${shown.length ? shown.map((i) => cfg.card(i, deps)).join('') : SC.ui.empty(q ? 'No matches' : 'Nothing here yet', q ? 'Try a different search term.' : 'Click "Add ' + cfg.noun + '" to create one.', cfg.icon)}</div>
+        <div class="list" id="crud-list">${crudFiltered(cfg, items, deps)}</div>
         <button class="fab" data-act="crud-add" aria-label="Add">${icon('plus', 'lg')}</button>`;
     },
     mount: (el) => {
       const inp = el.querySelector('#crud-q');
-      if (!inp) return;
+      const listEl = el.querySelector('#crud-list');
+      if (!inp || !listEl) return;
       inp.oninput = () => {
         SC.state.crudQ[cfg.path] = inp.value;
-        SC.render().then(() => { const f = document.getElementById('crud-q'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } });
+        const { items, deps } = SC.state.crud;
+        listEl.innerHTML = crudFiltered(cfg, items, deps);
       };
     },
   });
@@ -166,6 +173,7 @@
     SC.formModal({
       title: (isNew ? 'Add ' : 'Edit ') + cfg.noun, submit: isNew ? 'Create' : 'Save changes', values,
       fields: cfg.fields(deps, isNew),
+      mount: cfg.mountForm,
       onSubmit: async (d) => {
         (cfg.nullable || []).forEach((k) => { if (d[k] === '' || d[k] === undefined) d[k] = null; else if (d[k] != null) d[k] = Number(d[k]); });
         if (d.password === '') delete d.password;
@@ -221,6 +229,17 @@
       { label: 'Hospital (hospital users)', name: 'hospital', type: 'select', options: [['', '- none -']].concat(d.hospitals.map((h) => [h.id, h.name])) },
       { label: isNew ? 'Password (min 8)' : 'New password (leave blank to keep)', name: 'password', type: 'password', required: isNew, autocomplete: 'new-password' },
       { label: 'Approved', name: 'is_approved', type: 'checkbox' }, { label: 'Active', name: 'is_active', type: 'checkbox' }],
+    mountForm: (m) => {
+      const roleSel = m.querySelector('[name=role]');
+      const psFld = m.querySelector('[name=police_station]')?.closest('label');
+      const hFld = m.querySelector('[name=hospital]')?.closest('label');
+      const sync = () => {
+        const r = roleSel ? roleSel.value : '';
+        if (psFld) { psFld.hidden = r !== 'police'; if (r !== 'police') psFld.querySelector('select').value = ''; }
+        if (hFld) { hFld.hidden = r !== 'hospital'; if (r !== 'hospital') hFld.querySelector('select').value = ''; }
+      };
+      if (roleSel) { roleSel.onchange = sync; sync(); }
+    },
     card: (u) => `<div class="card"><div class="row between"><b>${esc(u.full_name)}</b><span class="badge">${esc(u.role)}</span></div><div class="small muted mt8">${esc(u.username)}${u.email ? ' &middot; ' + esc(u.email) : ''}${u.police_station_name || u.hospital_name ? ' &middot; ' + esc(u.police_station_name || u.hospital_name) : ''}</div>
       <div class="row wrap mt8" style="gap:6px">${u.is_approved ? '<span class="badge green">Approved</span>' : '<span class="badge orange">Awaiting approval</span>'}${u.is_active ? '' : '<span class="badge gray">Deactivated</span>'}</div>
       <div class="btnrow mt12">${!u.is_approved ? `<button class="btn sm green" data-act="crud-patch" data-id="${u.id}" data-body='{"is_approved":true}'>Approve</button>` : ''}<button class="btn sm light" data-act="crud-edit" data-id="${u.id}">${icon('edit', 'sm')} Edit</button><button class="btn sm ghost" style="color:var(--red)" data-act="crud-del" data-id="${u.id}">${icon('trash', 'sm')}</button></div></div>`,
@@ -246,7 +265,7 @@
           <div>${SC.ui.section('By accident type')}<div class="card">${hbars(d.types.map((t) => ({ label: t.accident_type, count: t.n })))}</div></div>
           <div>${SC.ui.section('By status')}<div class="card">${hbars(statusItems)}</div></div>
         </div>
-        ${SC.ui.section('By hour of day')}<div class="card">${bars(d.hours, d.hours.map((_, h) => (h % 6 === 0 ? h : '')))}</div>
+        ${SC.ui.section('By hour of day')}<div class="card">${bars(d.hours, d.hours.map((_, h) => (h % 6 === 0 ? h : '')), 'compact')}</div>
         <div class="cols2">
           <div>${SC.ui.section('Emergency responses')}<div class="card"><dl class="kv"><dt>Alerts sent</dt><dd>${d.alerts.total}</dd><dt>Responded</dt><dd>${d.alerts.responded}</dd><dt>Rejected</dt><dd>${d.alerts.rejected}</dd></dl></div></div>
           <div>${SC.ui.section('AI detection statistics')}<div class="card"><dl class="kv"><dt>Auto-verified</dt><dd>${d.ai.auto_verified}</dd><dt>Confirmed by an admin</dt><dd>${d.ai.manually_confirmed}</dd><dt>Dismissed as false alarm</dt><dd>${d.ai.false_alarms}</dd><dt>Simulated</dt><dd>${d.ai.simulated}</dd><dt>Active cameras</dt><dd>${d.ai.cameras}</dd></dl></div></div>

@@ -284,7 +284,8 @@ code { background: #F1F5F9; padding: 2px 6px; border-radius: 6px; font-size: 13p
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .grid4 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.cols2 { display: grid; grid-template-columns: 1fr; gap: 16px; }
+@media (max-width: 480px) { .grid3, .grid4 { grid-template-columns: 1fr; } }
+.cols2 { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
 .detail-grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
 
 .tile {
@@ -514,17 +515,18 @@ label.fld { display: block; font-size: 13px; font-weight: 600; margin-bottom: 14
 .chip:hover { border-color: #CBD5E1; background: #F8FAFC; text-decoration: none; }
 .chip.active { background: var(--role-c); border-color: var(--role-c); color: #fff; }
 
-.tabs { display: flex; background: #E2E8F0; border-radius: 12px; padding: 4px; gap: 4px; margin-bottom: 16px; }
+.tabs { display: flex; background: #E2E8F0; border-radius: 12px; padding: 4px; gap: 4px; margin-bottom: 16px; overflow-x: auto; scrollbar-width: none; }
 .tabs a {
   flex: 1;
   text-align: center;
   padding: 9px 10px;
   border-radius: 9px;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   color: #475569;
   cursor: pointer;
   text-decoration: none;
+  white-space: nowrap;
   transition: all .15s;
 }
 .tabs a.active { background: #fff; color: var(--text); box-shadow: 0 1px 3px rgba(15, 23, 42, .08); }
@@ -695,7 +697,8 @@ label.fld { display: block; font-size: 13px; font-weight: 600; margin-bottom: 14
   font-size: 15px;
 }
 .bars { display: flex; align-items: flex-end; gap: 6px; height: 130px; padding-top: 10px; }
-.bars .b { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; font-size: 10.5px; color: var(--muted); }
+.bars.compact { gap: 2px; }
+.bars .b { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; font-size: 10.5px; color: var(--muted); min-width: 0; }
 .bars .b i { width: 100%; max-width: 26px; background: linear-gradient(var(--navy-2), var(--navy)); border-radius: 6px 6px 2px 2px; min-height: 3px; }
 .hbar { margin: 9px 0; font-size: 13.5px; }
 .hbar .track { height: 9px; background: var(--lblue); border-radius: 6px; margin-top: 5px; overflow: hidden; }
@@ -876,7 +879,7 @@ label.fld { display: block; font-size: 13px; font-weight: 600; margin-bottom: 14
   .tabs a { flex: none; padding: 10px 20px; border-radius: 0; border-bottom: 2.5px solid transparent; margin-bottom: -1px; font-size: 14px; }
   .tabs a.active { background: transparent; box-shadow: none; color: var(--role-c); border-bottom-color: var(--role-c); }
 
-  .fab { bottom: 28px; right: 32px; }
+  .fab { display: none; }
   #toasts { top: 20px; left: auto; right: 24px; transform: none; width: 380px; }
   .modal-bg { align-items: center; }
   .modal { max-width: 520px; border-radius: 18px; }
